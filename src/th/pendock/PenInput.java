@@ -22,7 +22,7 @@ final class PenInput {
 
     static boolean isPenOnlyMenu(Context context) {
         return context.getSharedPreferences("tools", Context.MODE_PRIVATE)
-                .getBoolean(PEN_ONLY_MENU, true);
+                .getBoolean(PEN_ONLY_MENU, false);
     }
 
     static void setPenOnlyMenu(Context context, boolean enabled) {
@@ -47,8 +47,14 @@ final class PenInput {
     }
 
     static boolean isPen(MotionEvent event, int index) {
+        if (event == null || index < 0 || index >= event.getPointerCount()) return false;
         int tool = event.getToolType(index);
-        return tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER;
+        if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) return true;
+        if (tool == MotionEvent.TOOL_TYPE_UNKNOWN) {
+            return event.isFromSource(InputDevice.SOURCE_STYLUS)
+                    || event.isFromSource(InputDevice.SOURCE_BLUETOOTH_STYLUS);
+        }
+        return false;
     }
 
     static boolean isTouchpad(MotionEvent event) {

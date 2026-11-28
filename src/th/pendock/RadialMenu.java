@@ -375,7 +375,17 @@ final class RadialMenu extends FrameLayout {
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused) {
-            if (outerRadius > 0 && !revealed && !closing) prepareReveal();
+            if (outerRadius > 0 && !revealed && !closing) {
+                if (waitingForHover && hoverPending) {
+                    waitingForHover = false;
+                    hoverPending = false;
+                    removeCallbacks(fallback);
+                    reveal(hoverX, hoverY);
+                    if (revealed) updateHover(hoverX, hoverY);
+                } else {
+                    prepareReveal();
+                }
+            }
         } else {
             removeCallbacks(fallback);
             if (!preview && !closing && isAttachedToWindow()) post(close);
@@ -392,7 +402,7 @@ final class RadialMenu extends FrameLayout {
 
     private void prepareReveal() {
         removeCallbacks(fallback);
-        postDelayed(fallback, waitingForHover ? (requireHover ? 180 : 90) : 0);
+        postDelayed(fallback, waitingForHover ? (requireHover ? 280 : 90) : 0);
     }
 
     @Override public boolean dispatchHoverEvent(MotionEvent event) {
@@ -403,13 +413,21 @@ final class RadialMenu extends FrameLayout {
             showBattery(false, true);
             highlight(-1);
         } else if (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE) {
-            if (!revealed && waitingForHover && hasWindowFocus() && outerRadius > 0 && PenInput.isPen(event, 0)) {
-                waitingForHover = false;
-                removeCallbacks(fallback);
-                android.util.Log.d("PenDock", "Radial menu anchored at stylus hover");
-                reveal(event.getX(), event.getY());
-                if (revealed) updateHover(event.getX(), event.getY());
-                return true;
+            if (!revealed && waitingForHover && PenInput.isPen(event, 0)) {
+                if (hasWindowFocus() && outerRadius > 0) {
+                    waitingForHover = false;
+                    hoverPending = false;
+                    removeCallbacks(fallback);
+                    android.util.Log.d("PenDock", "Radial menu anchored at stylus hover");
+                    reveal(event.getX(), event.getY());
+                    if (revealed) updateHover(event.getX(), event.getY());
+                    return true;
+                } else {
+                    hoverPending = true;
+                    hoverX = event.getX();
+                    hoverY = event.getY();
+                    return true;
+                }
             }
             if (revealed) updateHover(event.getX(), event.getY());
         }

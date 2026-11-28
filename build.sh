@@ -12,8 +12,8 @@ if [[ ! -x "$build_tools/aapt2" || ! -f "$android_jar" ]]; then
     exit 1
 fi
 
-version_code="${PENDOCK_VERSION_CODE:-60}"
-version_name="${PENDOCK_VERSION_NAME:-2.0.0}"
+version_code="${PENDOCK_VERSION_CODE:-61}"
+version_name="${PENDOCK_VERSION_NAME:-2.0.1}"
 
 ort_version="1.20.0"
 ort_aar="build/deps/onnxruntime-android-${ort_version}.aar"
