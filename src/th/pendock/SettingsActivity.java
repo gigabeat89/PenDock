@@ -7,7 +7,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,15 +18,19 @@ import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class SettingsActivity extends Activity {
     private static final String SUPPORT_EMAIL = "gigabeat.is@gmail.com";
@@ -34,6 +40,9 @@ public class SettingsActivity extends Activity {
     private TextView updateStatus;
     private boolean checkingUpdate;
     private String installedVersion = "";
+    private File pendingInstallApk;
+    private AlertDialog downloadDialog;
+    private AtomicBoolean activeDownloadCancel;
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(Appearance.localize(base));
@@ -174,12 +183,109 @@ public class SettingsActivity extends Activity {
                 .setMessage(message.toString())
                 .setNegativeButton(R.string.close, null);
         if (release.apkUrl != null) {
-            dialog.setPositiveButton(R.string.update_download_apk, (d, which) -> openUrl(release.apkUrl));
+            dialog.setPositiveButton(R.string.update_install_apk, (d, which) -> startApkDownload(release));
             dialog.setNeutralButton(R.string.update_open_github, (d, which) -> openUrl(release.pageUrl));
         } else {
             dialog.setPositiveButton(R.string.update_open_github, (d, which) -> openUrl(release.pageUrl));
         }
         dialog.show();
+    }
+
+    private void startApkDownload(UpdateChecker.Release release) {
+        if (updates.isShutdown()) return;
+        if (activeDownloadCancel != null) activeDownloadCancel.set(true);
+        if (downloadDialog != null && downloadDialog.isShowing()) downloadDialog.dismiss();
+
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        activeDownloadCancel = cancelled;
+
+        LinearLayout box = Ui.column(this);
+        int pad = Ui.dp(this, 22);
+        box.setPadding(pad, Ui.dp(this, 16), pad, Ui.dp(this, 8));
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setMax(100);
+        box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        TextView status = Ui.text(this, getString(R.string.update_downloading_starting), 13, colors.muted, false);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.topMargin = Ui.dp(this, 8);
+        box.addView(status, sp);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.update_downloading_title, release.version))
+                .setView(box)
+                .setCancelable(false)
+                .setNegativeButton(android.R.string.cancel, (d, which) -> cancelled.set(true))
+                .create();
+        downloadDialog = dialog;
+        dialog.show();
+
+        String current = installedVersion;
+        updates.execute(() -> {
+            try {
+                File apk = UpdateChecker.downloadApk(this, release, current, cancelled, (done, total) ->
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed() || cancelled.get()) return;
+                            if (total > 0) {
+                                int pct = (int) Math.min(100L, (done * 100L) / total);
+                                bar.setIndeterminate(false);
+                                bar.setProgress(pct);
+                                status.setText(String.format(Locale.US, "%d%%  (%.1f / %.1f MB)",
+                                        pct, done / 1048576.0, total / 1048576.0));
+                            } else {
+                                status.setText(String.format(Locale.US, "%.1f MB", done / 1048576.0));
+                            }
+                        }));
+                runOnUiThread(() -> {
+                    if (downloadDialog == dialog && dialog.isShowing()) dialog.dismiss();
+                    if (isFinishing() || isDestroyed() || cancelled.get()) return;
+                    launchApkInstall(apk);
+                });
+            } catch (IOException | RuntimeException err) {
+                android.util.Log.w("PenDock", "APK download failed", err);
+                runOnUiThread(() -> {
+                    if (downloadDialog == dialog && dialog.isShowing()) dialog.dismiss();
+                    if (isFinishing() || isDestroyed() || cancelled.get()) return;
+                    updateStatus.setTextColor(colors.pick(0xffad293c, 0xffff9eaa));
+                    updateStatus.setText(R.string.update_download_failed);
+                    updateStatus.setVisibility(View.VISIBLE);
+                    Toast.makeText(this, R.string.update_download_failed, Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void launchApkInstall(File apkFile) {
+        if (apkFile == null || !apkFile.isFile()) return;
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            pendingInstallApk = apkFile;
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.update_install_permission_title)
+                    .setMessage(R.string.update_install_permission_detail)
+                    .setNegativeButton(R.string.close, (d, which) -> pendingInstallApk = null)
+                    .setPositiveButton(R.string.update_install_permission_action, (d, which) -> {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (ActivityNotFoundException unavailable) {
+                            pendingInstallApk = null;
+                            Toast.makeText(this, R.string.update_install_failed, Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .show();
+            return;
+        }
+        pendingInstallApk = null;
+        Uri contentUri = CircleShareProvider.uriFor(this, apkFile.getName());
+        Intent install = new Intent(Intent.ACTION_VIEW);
+        install.setDataAndType(contentUri, "application/vnd.android.package-archive");
+        install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(install);
+        } catch (ActivityNotFoundException | SecurityException err) {
+            android.util.Log.w("PenDock", "Failed to start APK installer", err);
+            Toast.makeText(this, R.string.update_install_failed, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void openUrl(String url) {
@@ -190,7 +296,19 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (pendingInstallApk != null && pendingInstallApk.isFile()
+                && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+            File apk = pendingInstallApk;
+            pendingInstallApk = null;
+            launchApkInstall(apk);
+        }
+    }
+
     @Override protected void onDestroy() {
+        if (activeDownloadCancel != null) activeDownloadCancel.set(true);
+        if (downloadDialog != null && downloadDialog.isShowing()) downloadDialog.dismiss();
         updates.shutdownNow();
         super.onDestroy();
     }

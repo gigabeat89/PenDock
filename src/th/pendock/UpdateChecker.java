@@ -1,11 +1,15 @@
 package th.pendock;
 
+import android.content.Context;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -15,6 +19,12 @@ final class UpdateChecker {
     private static final String LATEST_API = "https://api.github.com/repos/gigabeat89/PenDock/releases/latest";
     private static final String ALLOWED_PREFIX = "https://github.com/gigabeat89/PenDock/";
     private static final int MAX_BYTES = 256 * 1024;
+    private static final long MAX_APK_BYTES = 100L * 1024L * 1024L;
+    private static final int MAX_REDIRECTS = 5;
+
+    interface ProgressListener {
+        void onProgress(long downloadedBytes, long totalBytes);
+    }
 
     private UpdateChecker() { }
 
@@ -93,6 +103,112 @@ final class UpdateChecker {
             return new Release(version, pageUrl, apkUrl, notes);
         } catch (JSONException malformed) {
             throw new IOException("Invalid release metadata", malformed);
+        }
+    }
+
+    static File downloadApk(Context context, Release release, String currentVersion,
+            AtomicBoolean cancelled, ProgressListener listener) throws IOException {
+        if (release == null || release.apkUrl == null || !release.apkUrl.startsWith(ALLOWED_PREFIX)) {
+            throw new IOException("Invalid APK URL");
+        }
+        File dir = new File(context.getCacheDir(), "updates");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("Cannot create update cache directory");
+        }
+        String safeVersion = normalize(release.version).replaceAll("[^0-9A-Za-z._-]", "_");
+        if (safeVersion.isEmpty()) safeVersion = "latest";
+        File target = new File(dir, "update-" + safeVersion + ".apk");
+        File tmp = new File(dir, target.getName() + ".tmp");
+        if (tmp.exists()) tmp.delete();
+
+        String currentUrl = release.apkUrl;
+        HttpURLConnection connection = null;
+        try {
+            for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+                if (cancelled != null && cancelled.get()) throw new IOException("Cancelled");
+                if (!currentUrl.startsWith("https://")) {
+                    throw new IOException("Blocked non-HTTPS redirect");
+                }
+                connection = (HttpURLConnection) new URL(currentUrl).openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setRequestProperty("User-Agent",
+                        "PenDock/" + (currentVersion == null ? "0" : currentVersion));
+                int code = connection.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307 || code == 308) {
+                    String next = connection.getHeaderField("Location");
+                    connection.disconnect();
+                    connection = null;
+                    if (next == null || next.trim().isEmpty()) {
+                        throw new IOException("Missing redirect location");
+                    }
+                    currentUrl = new URL(new URL(currentUrl), next.trim()).toString();
+                    continue;
+                }
+                if (code != HttpURLConnection.HTTP_OK) {
+                    throw new IOException("APK download returned HTTP " + code);
+                }
+                break;
+            }
+            if (connection == null) throw new IOException("Too many redirects");
+
+            long total = connection.getContentLengthLong();
+            if (total > MAX_APK_BYTES) throw new IOException("APK too large");
+
+            long downloaded = 0;
+            long lastNotify = 0;
+            byte[] header = new byte[4];
+            int headerRead = 0;
+            try (InputStream in = connection.getInputStream();
+                 FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buffer = new byte[16384];
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    if (cancelled != null && cancelled.get()) {
+                        throw new IOException("Cancelled");
+                    }
+                    if (headerRead < 4) {
+                        int copy = Math.min(4 - headerRead, count);
+                        System.arraycopy(buffer, 0, header, headerRead, copy);
+                        headerRead += copy;
+                    }
+                    downloaded += count;
+                    if (downloaded > MAX_APK_BYTES) throw new IOException("APK exceeded size limit");
+                    out.write(buffer, 0, count);
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (listener != null && (now - lastNotify >= 60 || (total > 0 && downloaded >= total))) {
+                        lastNotify = now;
+                        listener.onProgress(downloaded, total);
+                    }
+                }
+                out.getFD().sync();
+            }
+            if (headerRead < 4 || header[0] != 'P' || header[1] != 'K'
+                    || header[2] != 0x03 || header[3] != 0x04) {
+                throw new IOException("Downloaded file is not a valid APK");
+            }
+            if (target.exists()) target.delete();
+            if (!tmp.renameTo(target)) {
+                throw new IOException("Failed to finalize APK file");
+            }
+            // Clean up any older cached update APKs
+            File[] existing = dir.listFiles();
+            if (existing != null) {
+                for (File f : existing) {
+                    if (f.isFile() && !f.getName().equals(target.getName())) f.delete();
+                }
+            }
+            return target;
+        } catch (IOException | RuntimeException e) {
+            if (tmp.exists()) tmp.delete();
+            throw e;
+        } finally {
+            if (connection != null) connection.disconnect();
         }
     }
 

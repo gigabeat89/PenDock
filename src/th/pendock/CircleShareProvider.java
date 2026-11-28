@@ -20,6 +20,9 @@ public class CircleShareProvider extends ContentProvider {
         OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE, "mime_type"
     };
 
+    private static final String MIME_PNG = "image/png";
+    private static final String MIME_APK = "application/vnd.android.package-archive";
+
     static Uri uriFor(Context context, String fileName) {
         return new Uri.Builder()
                 .scheme("content")
@@ -31,14 +34,17 @@ public class CircleShareProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
     @Override public String getType(Uri uri) {
-        return fileName(uri) == null ? null : "image/png";
+        String name = fileName(uri);
+        if (name == null) return null;
+        return name.endsWith(".apk") ? MIME_APK : MIME_PNG;
     }
 
     @Override public String[] getStreamTypes(Uri uri, String mimeTypeFilter) {
-        if (fileName(uri) == null) return null;
-        if (mimeTypeFilter == null || "*/*".equals(mimeTypeFilter)
-                || "image/*".equals(mimeTypeFilter) || "image/png".equals(mimeTypeFilter)) {
-            return new String[] {"image/png"};
+        String mime = getType(uri);
+        if (mime == null) return null;
+        if (mimeTypeFilter == null || "*/*".equals(mimeTypeFilter) || mime.equals(mimeTypeFilter)
+                || (MIME_PNG.equals(mime) && "image/*".equals(mimeTypeFilter))) {
+            return new String[] {mime};
         }
         return null;
     }
@@ -46,14 +52,17 @@ public class CircleShareProvider extends ContentProvider {
     @Override public Cursor query(Uri uri, String[] projection, String selection,
             String[] selectionArgs, String sortOrder) {
         File file = resolve(uri);
+        String name = fileName(uri);
         String[] cols = projection == null ? DEFAULT_COLUMNS : projection;
-        if (file == null) return new MatrixCursor(cols);
+        if (file == null || name == null) return new MatrixCursor(cols);
+        String mime = name.endsWith(".apk") ? MIME_APK : MIME_PNG;
+        String displayName = name.endsWith(".apk") ? name : "PenDock.png";
         MatrixCursor cursor = new MatrixCursor(cols, 1);
         MatrixCursor.RowBuilder row = cursor.newRow();
         for (String col : cols) {
-            if (OpenableColumns.DISPLAY_NAME.equals(col)) row.add("PenDock.png");
+            if (OpenableColumns.DISPLAY_NAME.equals(col)) row.add(displayName);
             else if (OpenableColumns.SIZE.equals(col)) row.add(file.length());
-            else if ("mime_type".equals(col)) row.add("image/png");
+            else if ("mime_type".equals(col)) row.add(mime);
             else row.add(null);
         }
         return cursor;
@@ -91,14 +100,30 @@ public class CircleShareProvider extends ContentProvider {
     private String fileName(Uri uri) {
         if (uri == null) return null;
         String segment = uri.getLastPathSegment();
-        if (segment == null || !segment.matches("capture-[0-9]+\\.png")) return null;
-        return segment;
+        if (segment == null) return null;
+        if (segment.matches("capture-[0-9]+\\.png") || segment.matches("update-[0-9A-Za-z._-]+\\.apk")) {
+            return segment;
+        }
+        return null;
     }
 
     private File resolve(Uri uri) {
         String name = fileName(uri);
         Context context = getContext();
         if (name == null || context == null) return null;
+        if (name.endsWith(".apk")) {
+            File dir = new File(context.getCacheDir(), "updates");
+            File target = new File(dir, name);
+            if (!target.isFile()) return null;
+            try {
+                String dirCanon = dir.getCanonicalPath();
+                String targetCanon = target.getCanonicalPath();
+                if (!targetCanon.startsWith(dirCanon + File.separator)) return null;
+            } catch (java.io.IOException ignored) {
+                return null;
+            }
+            return target;
+        }
         return CircleFiles.resolveValid(context, name);
     }
 }

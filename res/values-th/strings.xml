@@ -279,6 +279,14 @@
     <string name="update_available_title">มีเวอร์ชันใหม่</string>
     <string name="update_available_summary">เวอร์ชันปัจจุบัน: v%1$s  →  เวอร์ชันล่าสุด: v%2$s</string>
     <string name="update_download_apk">ดาวน์โหลด APK</string>
+    <string name="update_install_apk">ดาวน์โหลดและติดตั้ง</string>
+    <string name="update_downloading_title">กำลังดาวน์โหลด PenDock v%1$s</string>
+    <string name="update_downloading_starting">กำลังเชื่อมต่อ…</string>
+    <string name="update_download_failed">ดาวน์โหลดอัปเดตไม่สำเร็จ ลองเปิดหน้า GitHub เพื่อโหลดเองแทนได้ครับ</string>
+    <string name="update_install_permission_title">อนุญาตการติดตั้งแอพ</string>
+    <string name="update_install_permission_detail">กรุณาเปิดสิทธิ์ให้ PenDock ติดตั้งอัปเดตในหน้าตั้งค่าระบบ (ทำแค่ครั้งแรก) พอกดกลับมาหน้าติดตั้งจะเด้งขึ้นอัตโนมัติครับ</string>
+    <string name="update_install_permission_action">ไปที่ตั้งค่า</string>
+    <string name="update_install_failed">ไม่สามารถเปิดหน้าติดตั้งของระบบได้</string>
     <string name="update_open_github">เปิดหน้า GitHub</string>
     <string name="update_check_failed">ตรวจสอบอัปเดตไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง</string>
     <string name="browser_unavailable">เครื่องนี้ไม่มีเบราว์เซอร์สำหรับเปิดลิงก์</string>

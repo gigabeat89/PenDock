@@ -271,6 +271,14 @@
     <string name="update_available_title">Update available</string>
     <string name="update_available_summary">Current: v%1$s  →  Latest: v%2$s</string>
     <string name="update_download_apk">Download APK</string>
+    <string name="update_install_apk">Download &amp; Install</string>
+    <string name="update_downloading_title">Downloading PenDock v%1$s</string>
+    <string name="update_downloading_starting">Connecting…</string>
+    <string name="update_download_failed">Couldn\'t download update. Try opening GitHub instead.</string>
+    <string name="update_install_permission_title">Allow app installs</string>
+    <string name="update_install_permission_detail">Allow PenDock to install updates once in System Settings. When you return, the installer will open automatically.</string>
+    <string name="update_install_permission_action">Open Settings</string>
+    <string name="update_install_failed">Couldn\'t open the system installer.</string>
     <string name="update_open_github">View on GitHub</string>
     <string name="update_check_failed">Couldn\'t check for updates. Check your internet connection and try again.</string>
     <string name="browser_unavailable">No browser app is available to open this link.</string>
