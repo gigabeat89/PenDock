@@ -23,6 +23,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -52,6 +53,7 @@ final class TranslateOverlay extends FrameLayout {
     private static final String MODE_POINT = "point";
     private static final String MODE_FULL = "full";
     private static final float TOOLBAR_ALPHA = 0.95f;
+    private static final int LANGUAGE_CHIP_HEIGHT_DP = 32;
 
     private static final class FullBlock {
         final ScreenOcrEngine.TextBlock block;
@@ -97,6 +99,9 @@ final class TranslateOverlay extends FrameLayout {
     private String mode;
     private OcrModelManager.Pack activePack;
     private String targetLang;
+    private final OfflineTranslator offlineTranslator;
+    private OfflineTranslationPack.Direction offlineDirection;
+    private PopupWindow offlineLanguagePicker;
     private boolean wordUnit = true;
     private boolean toolbarCollapsed;
     private boolean paused;
@@ -141,6 +146,12 @@ final class TranslateOverlay extends FrameLayout {
         this.mode = OcrModelManager.lastMode(context);
         this.activePack = OcrModelManager.selectedPack(context);
         this.targetLang = OcrModelManager.targetLang(context);
+        this.offlineTranslator = OfflineTranslationPack.enabled(context) ? new OfflineTranslator(context) : null;
+        if (offlineTranslator != null) {
+            offlineDirection = OfflineTranslationPack.direction(context);
+            activePack = offlineDirection.ocr;
+            targetLang = offlineDirection.target;
+        }
 
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -186,15 +197,11 @@ final class TranslateOverlay extends FrameLayout {
         toolbar.addView(pointTab, barItemParams(4));
         toolbar.addView(fullTab, barItemParams(4));
 
-        View sep = new View(context);
-        sep.setBackgroundColor(colors.border);
-        LinearLayout.LayoutParams sepP = new LinearLayout.LayoutParams(dp(1), dp(22));
-        sepP.setMarginStart(dp(8));
-        sepP.setMarginEnd(dp(8));
-        toolbar.addView(sep, sepP);
+        addToolbarDivider();
 
-        packPill = chipButton(activePack.badge, this::showPackPicker);
-        toolbar.addView(packPill, barItemParams(0));
+        if (offlineDirection != null) toolbar.addView(offlineModeTag(0));
+        packPill = chipButton(sourceBadge(), this::chooseSourceLanguage);
+        toolbar.addView(packPill, barItemParams(offlineDirection != null ? 2 : 0));
 
         TextView swapBtn = Ui.text(context, "⇄", 15, colors.accent, true);
         swapBtn.setGravity(Gravity.CENTER);
@@ -205,7 +212,7 @@ final class TranslateOverlay extends FrameLayout {
         swapBtn.setOnClickListener(v -> swapLanguages());
         toolbar.addView(swapBtn, barItemParams(2));
 
-        targetPill = chipButton(GoogleTranslator.targetBadge(targetLang), this::cycleTargetLanguage);
+        targetPill = chipButton(targetBadge(), this::chooseTargetLanguage);
         toolbar.addView(targetPill, barItemParams(2));
 
         peekBtn = iconPill("👁", context.getString(R.string.translate_peek));
@@ -224,13 +231,19 @@ final class TranslateOverlay extends FrameLayout {
         });
         toolbar.addView(peekBtn, barItemParams(6));
 
-        pauseBtn = vectorIconPill(R.drawable.ic_translate_pause, context.getString(R.string.translate_pause), 34, 17);
+        pauseBtn = vectorIconPill(R.drawable.ic_translate_pause,
+                context.getString(R.string.translate_pause), LANGUAGE_CHIP_HEIGHT_DP, 16);
         attachPause3DTouch(pauseBtn);
-        toolbar.addView(pauseBtn, barItemParams(4));
+        int pauseSize = dp(LANGUAGE_CHIP_HEIGHT_DP);
+        LinearLayout.LayoutParams pauseParams = new LinearLayout.LayoutParams(pauseSize, pauseSize);
+        pauseParams.setMarginStart(dp(4));
+        toolbar.addView(pauseBtn, pauseParams);
+
+        addToolbarDivider();
 
         TextView collapseBtn = iconPill("–", context.getString(R.string.translate_tool));
         collapseBtn.setOnClickListener(v -> setToolbarCollapsed(true));
-        toolbar.addView(collapseBtn, barItemParams(4));
+        toolbar.addView(collapseBtn, barItemParams(0));
 
         TextView closeBtn = iconPill("✕", context.getString(R.string.close));
         closeBtn.setOnClickListener(v -> closeOverlay());
@@ -256,6 +269,7 @@ final class TranslateOverlay extends FrameLayout {
         collapsedLabel = Ui.text(context, "", 13, colors.accent, true);
         collapsedLabel.setPadding(0, 0, dp(8), 0);
         collapsedPill.addView(collapsedLabel, new LinearLayout.LayoutParams(-2, -2));
+        if (offlineDirection != null) collapsedPill.addView(offlineModeTag(8));
 
         collapsedPauseBtn = vectorIconPill(R.drawable.ic_translate_pause,
                 context.getString(R.string.translate_pause), 28, 14);
@@ -385,11 +399,7 @@ final class TranslateOverlay extends FrameLayout {
         post(() -> {
             if (closed) return;
             centerToolbarInitial();
-            if (!OcrModelManager.anyPackReady(getContext())) {
-                showPackDownloadModal(true);
-            } else {
-                enterActiveMode();
-            }
+            enterModeIfReady(true);
         });
     }
 
@@ -636,11 +646,7 @@ final class TranslateOverlay extends FrameLayout {
         post(() -> {
             if (closed) return;
             moveToolbar(barX, barY);
-            if (!OcrModelManager.anyPackReady(getContext())) {
-                showPackDownloadModal(true);
-            } else {
-                enterActiveMode();
-            }
+            enterModeIfReady(true);
         });
     }
 
@@ -692,10 +698,31 @@ final class TranslateOverlay extends FrameLayout {
         TextView btn = Ui.text(getContext(), label, 12, colors.accent, true);
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(dp(10), dp(6), dp(10), dp(6));
-        btn.setMinHeight(dp(32));
-        btn.setBackground(Ui.pressable(getContext(), colors.accentWash, 12, withAlpha(colors.accent, 90)));
+        btn.setMinHeight(dp(LANGUAGE_CHIP_HEIGHT_DP));
+        btn.setBackground(accentChipBackground());
         btn.setOnClickListener(v -> onClick.run());
         return btn;
+    }
+
+    private android.graphics.drawable.Drawable accentChipBackground() {
+        return Ui.pressable(getContext(), colors.accentWash, 12, withAlpha(colors.accent, 90));
+    }
+
+    private android.graphics.drawable.Drawable neutralChipBackground() {
+        return Ui.pressable(getContext(), colors.rail, 12, colors.border);
+    }
+
+    private View offlineModeTag(int endMarginDp) {
+        android.widget.ImageView tag = new android.widget.ImageView(getContext());
+        tag.setImageResource(R.drawable.ic_translate_offline);
+        tag.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(30), dp(28));
+        params.setMarginEnd(dp(endMarginDp));
+        tag.setLayoutParams(params);
+        String label = getContext().getString(R.string.offline_translation_mode_tag);
+        tag.setContentDescription(label);
+        tag.setTooltipText(label);
+        return tag;
     }
 
     private TextView iconPill(String symbol, String desc) {
@@ -706,7 +733,7 @@ final class TranslateOverlay extends FrameLayout {
         btn.setPadding(dp(8), dp(4), dp(8), dp(4));
         btn.setContentDescription(desc);
         btn.setTooltipText(desc);
-        btn.setBackground(Ui.pressable(getContext(), colors.rail, 12, colors.border));
+        btn.setBackground(neutralChipBackground());
         return btn;
     }
 
@@ -799,6 +826,15 @@ final class TranslateOverlay extends FrameLayout {
         return lp;
     }
 
+    private void addToolbarDivider() {
+        View divider = new View(getContext());
+        divider.setBackgroundColor(colors.border);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(1), dp(22));
+        params.setMarginStart(dp(8));
+        params.setMarginEnd(dp(8));
+        toolbar.addView(divider, params);
+    }
+
     private void updateToolbarUi() {
         boolean tucked = edgeDock != 0;
         toolbar.setVisibility(!toolbarCollapsed && !tucked ? VISIBLE : GONE);
@@ -808,7 +844,7 @@ final class TranslateOverlay extends FrameLayout {
         String modeLabel = MODE_BOX.equals(mode) ? getContext().getString(R.string.translate_mode_box)
                 : MODE_POINT.equals(mode) ? getContext().getString(R.string.translate_mode_point)
                 : getContext().getString(R.string.translate_mode_full);
-        collapsedLabel.setText(modeLabel + "  ·  " + activePack.badge + "  →  " + GoogleTranslator.targetBadge(targetLang));
+        collapsedLabel.setText(modeLabel + "  ·  " + sourceBadge() + "  →  " + targetBadge());
 
         applyPauseButtonStyle(pauseBtn);
         applyPauseButtonStyle(collapsedPauseBtn);
@@ -817,8 +853,14 @@ final class TranslateOverlay extends FrameLayout {
         applyTabStyle(boxTab, MODE_BOX.equals(mode));
         applyTabStyle(pointTab, MODE_POINT.equals(mode));
         applyTabStyle(fullTab, MODE_FULL.equals(mode));
-        packPill.setText(activePack.badge);
-        targetPill.setText(GoogleTranslator.targetBadge(targetLang));
+        packPill.setText(sourceBadge());
+        targetPill.setText(targetBadge());
+        if (offlineDirection != null) {
+            packPill.setContentDescription(getContext().getString(R.string.translate_source_language,
+                    languageName(offlineDirection.source)));
+            targetPill.setContentDescription(getContext().getString(R.string.translate_target_language,
+                    languageName(offlineDirection.target)));
+        }
         peekBtn.setVisibility(!paused && MODE_FULL.equals(mode) ? VISIBLE : GONE);
 
         boolean showPointSub = !toolbarCollapsed && !tucked && !paused && MODE_POINT.equals(mode);
@@ -848,16 +890,8 @@ final class TranslateOverlay extends FrameLayout {
                 : (paused ? R.string.translate_resume : R.string.translate_pause));
         btn.setContentDescription(desc);
         btn.setTooltipText(desc);
-        if (paused) {
-            btn.setBackground(Ui.pressable(getContext(), colors.accent, 12, colors.accent));
-            btn.setImageTintList(android.content.res.ColorStateList.valueOf(0xffffffff));
-        } else if (doubleTapLocked) {
-            btn.setBackground(Ui.pressable(getContext(), colors.accentWash, 12, colors.accent));
-            btn.setImageTintList(android.content.res.ColorStateList.valueOf(colors.accent));
-        } else {
-            btn.setBackground(Ui.pressable(getContext(), colors.rail, 12, colors.border));
-            btn.setImageTintList(android.content.res.ColorStateList.valueOf(colors.text));
-        }
+        btn.setBackground(Ui.pressable(getContext(), colors.accent, 12, colors.accent));
+        btn.setImageTintList(android.content.res.ColorStateList.valueOf(colors.pick(Color.WHITE, colors.surface)));
     }
 
     private void applyEdgeTabStyle() {
@@ -884,10 +918,9 @@ final class TranslateOverlay extends FrameLayout {
     }
 
     private void applyTabStyle(TextView tab, boolean active) {
-        tab.setBackground(Ui.pressable(getContext(),
-                active ? colors.accent : Color.TRANSPARENT, 14,
-                active ? colors.accent : Color.TRANSPARENT));
-        tab.setTextColor(active ? 0xffffffff : colors.muted);
+        tab.setBackground(active ? accentChipBackground() : neutralChipBackground());
+        tab.setTextColor(active ? colors.accent : colors.text);
+        tab.setSelected(active);
     }
 
     private void setMode(String newMode) {
@@ -902,9 +935,23 @@ final class TranslateOverlay extends FrameLayout {
         peekingOriginal = false;
         updateToolbarUi();
         stage.invalidate();
-        if (!OcrModelManager.isPackReady(getContext(), activePack)) {
-            showPackDownloadModal(false);
+        enterModeIfReady(false);
+    }
+
+    private void enterModeIfReady(boolean requireFirstPack) {
+        if (offlineTranslator != null && !OfflineTranslationPack.isReady(getContext())) {
+            Toast.makeText(getContext(), R.string.offline_translation_import_hint, Toast.LENGTH_LONG).show();
             return;
+        }
+        if (offlineTranslator == null) {
+            if (requireFirstPack && !OcrModelManager.anyPackReady(getContext())) {
+                showPackDownloadModal(true);
+                return;
+            }
+            if (!requireFirstPack && !OcrModelManager.isPackReady(getContext(), activePack)) {
+                showPackDownloadModal(false);
+                return;
+            }
         }
         enterActiveMode();
     }
@@ -930,7 +977,90 @@ final class TranslateOverlay extends FrameLayout {
         stage.invalidate();
     }
 
-    private void cycleTargetLanguage() {
+    private String sourceBadge() {
+        return offlineDirection == null ? activePack.badge : languageBadge(offlineDirection.source);
+    }
+
+    private String targetBadge() {
+        return languageBadge(targetLang);
+    }
+
+    private static String languageBadge(String code) {
+        return GoogleTranslator.targetBadge("zh".equals(code) ? "zh-CN" : code);
+    }
+
+    private String languageName(String code) {
+        return Locale.forLanguageTag(code).getDisplayLanguage(getResources().getConfiguration().getLocales().get(0));
+    }
+
+    private void showOfflineLanguagePicker(boolean chooseSource) {
+        View anchor = chooseSource ? packPill : targetPill;
+        if (!anchor.isAttachedToWindow()) return;
+        dismissOfflineLanguagePicker();
+
+        Context context = getContext();
+        LinearLayout options = Ui.column(context);
+        options.setPadding(dp(5), dp(5), dp(5), dp(5));
+        PopupWindow picker = new PopupWindow(options, dp(168), LayoutParams.WRAP_CONTENT, true);
+        picker.setBackgroundDrawable(Ui.border(context, colors.surface, 14, colors.border));
+        picker.setElevation(dp(12));
+        picker.setOutsideTouchable(true);
+        picker.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        picker.setOnDismissListener(() -> {
+            if (offlineLanguagePicker == picker) offlineLanguagePicker = null;
+        });
+
+        for (OfflineTranslationPack.Direction direction : OfflineTranslationPack.Direction.values()) {
+            boolean canSelect = chooseSource ? direction.target.equals(offlineDirection.target)
+                    : direction.source.equals(offlineDirection.source);
+            if (!canSelect) continue;
+            String code = chooseSource ? direction.source : direction.target;
+            boolean selected = direction == offlineDirection;
+            String name = languageName(code);
+            LinearLayout row = new LinearLayout(context);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(48));
+            row.setPaddingRelative(dp(12), 0, dp(10), 0);
+            row.setBackground(Ui.pressable(context, selected ? colors.accentWash : Color.TRANSPARENT,
+                    10, Color.TRANSPARENT));
+            row.setFocusable(true);
+            row.setSelected(selected);
+            row.setContentDescription(name);
+            TextView label = Ui.text(context, name, 14, selected ? colors.accent : colors.text, selected);
+            label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            if (selected) {
+                TextView check = Ui.text(context, "✓", 14, colors.accent, true);
+                check.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                row.addView(check, new LinearLayout.LayoutParams(-2, -2));
+            }
+            row.setOnClickListener(view -> {
+                picker.dismiss();
+                setOfflineDirection(direction);
+            });
+            options.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        offlineLanguagePicker = picker;
+        picker.showAsDropDown(anchor, 0, dp(6), Gravity.END);
+    }
+
+    private void dismissOfflineLanguagePicker() {
+        if (offlineLanguagePicker != null) offlineLanguagePicker.dismiss();
+    }
+
+    private void chooseSourceLanguage() {
+        if (offlineDirection == null) {
+            showPackPicker();
+        } else {
+            showOfflineLanguagePicker(true);
+        }
+    }
+
+    private void chooseTargetLanguage() {
+        if (offlineDirection != null) {
+            showOfflineLanguagePicker(false);
+            return;
+        }
         targetLang = GoogleTranslator.nextTarget(targetLang);
         OcrModelManager.setTargetLang(getContext(), targetLang);
         updateToolbarUi();
@@ -941,7 +1071,27 @@ final class TranslateOverlay extends FrameLayout {
         }
     }
 
+    private void setOfflineDirection(OfflineTranslationPack.Direction direction) {
+        if (offlineDirection == direction) return;
+        offlineDirection = direction;
+        OfflineTranslationPack.setDirection(getContext(), direction);
+        activePack = direction.ocr;
+        targetLang = direction.target;
+        cancelPendingWork();
+        scannedPack = null;
+        scannedLines = null;
+        fullBlocks = Collections.emptyList();
+        hoveredRect = null;
+        hoveredSourceText = null;
+        hideResultCard();
+        enterModeIfReady(false);
+    }
+
     private void swapLanguages() {
+        if (offlineDirection != null) {
+            setOfflineDirection(offlineDirection.reverse());
+            return;
+        }
         OcrModelManager.Pack newPack = packForTargetLang(targetLang);
         String newTarget = targetLangForPack(activePack);
         if (newTarget.equals(targetLang)) {
@@ -1156,7 +1306,7 @@ final class TranslateOverlay extends FrameLayout {
         activeTask = worker.submit(() -> {
             try {
                 List<ScreenOcrEngine.TextLine> rawLines =
-                        ScreenOcrEngine.recognizeFullScreen(getContext(), pack, screenshot);
+                        ScreenOcrEngine.recognizeFullScreen(getContext(), pack, screenshot, offlineTranslator != null);
                 List<ScreenOcrEngine.TextLine> lines = new ArrayList<>(rawLines.size());
                 for (ScreenOcrEngine.TextLine l : rawLines) {
                     if (!excludeToolbar.contains(l.bounds.centerX(), l.bounds.centerY())) {
@@ -1192,9 +1342,15 @@ final class TranslateOverlay extends FrameLayout {
             Toast.makeText(getContext(), R.string.translate_no_text, Toast.LENGTH_SHORT).show();
             return;
         }
-        List<ScreenOcrEngine.TextBlock> blocks = ScreenOcrEngine.groupIntoBlocks(scannedLines);
-        List<String> texts = new ArrayList<>(blocks.size());
-        for (ScreenOcrEngine.TextBlock b : blocks) texts.add(b.text);
+        OfflineTranslationPack.Direction direction = offlineDirection;
+        List<ScreenOcrEngine.TextLine> lines = scannedLines;
+        if (direction != null) {
+            lines = new ArrayList<>(scannedLines.size());
+            for (ScreenOcrEngine.TextLine line : scannedLines) {
+                if (OfflineTranslator.hasTranslatableScreenText(line.text, direction)) lines.add(line);
+            }
+        }
+        List<ScreenOcrEngine.TextBlock> blocks = ScreenOcrEngine.groupIntoBlocks(lines);
 
         cancelPendingWork();
         int gen = ++scanGeneration;
@@ -1202,17 +1358,22 @@ final class TranslateOverlay extends FrameLayout {
             statusSubPill.setText(R.string.translate_translating);
             statusSubPill.setVisibility(VISIBLE);
         }
-        String srcHint = "auto";
         String dst = targetLang;
         activeTask = worker.submit(() -> {
             try {
-                List<String> translated = GoogleTranslator.translateBatch(texts, srcHint, dst);
+                List<String> translated = Collections.emptyList();
+                if (direction == null) {
+                    List<String> texts = new ArrayList<>(blocks.size());
+                    for (ScreenOcrEngine.TextBlock block : blocks) texts.add(block.text);
+                    translated = GoogleTranslator.translateBatch(texts, "auto", dst);
+                }
                 List<FullBlock> built = new ArrayList<>(blocks.size());
                 for (int i = 0; i < blocks.size(); i++) {
-                    String tr = i < translated.size() ? translated.get(i) : "";
+                    ScreenOcrEngine.TextBlock block = blocks.get(i);
+                    String tr = direction != null ? offlineTranslator.translateScreenLabel(block.text, direction)
+                            : i < translated.size() ? translated.get(i) : "";
                     if (tr == null || tr.trim().isEmpty()) continue;
-                    boolean darkBg = sampleIsDark(blocks.get(i).bounds);
-                    built.add(new FullBlock(blocks.get(i), tr.trim(), darkBg));
+                    built.add(new FullBlock(block, tr.trim(), sampleIsDark(block.bounds)));
                 }
                 main.post(() -> {
                     if (closed || paused || gen != scanGeneration) return;
@@ -1249,10 +1410,11 @@ final class TranslateOverlay extends FrameLayout {
         showLoadingCard(anchor);
         OcrModelManager.Pack pack = activePack;
         String dst = targetLang;
+        OfflineTranslationPack.Direction direction = offlineDirection;
         activeTask = worker.submit(() -> {
             try {
                 List<ScreenOcrEngine.TextLine> lines =
-                        ScreenOcrEngine.recognizeRegion(getContext(), pack, screenshot, bmpRect);
+                        ScreenOcrEngine.recognizeRegion(getContext(), pack, screenshot, bmpRect, offlineTranslator != null);
                 List<ScreenOcrEngine.TextBlock> blocks = ScreenOcrEngine.groupIntoBlocks(lines);
                 List<String> origParagraphs = new ArrayList<>(blocks.size());
                 for (ScreenOcrEngine.TextBlock block : blocks) {
@@ -1266,7 +1428,8 @@ final class TranslateOverlay extends FrameLayout {
                     });
                     return;
                 }
-                List<String> trParagraphs = GoogleTranslator.translateBatch(origParagraphs, "auto", dst);
+                List<String> trParagraphs = direction == null ? GoogleTranslator.translateBatch(origParagraphs, "auto", dst)
+                        : offlineTranslator.translateBatch(origParagraphs, direction);
                 String translated = joinParagraphs(trParagraphs);
                 String original = joinParagraphs(origParagraphs);
                 main.post(() -> {
@@ -1288,7 +1451,8 @@ final class TranslateOverlay extends FrameLayout {
         if (sourceText == null || sourceText.trim().isEmpty()) return;
         String srcHint = "auto";
         String dst = targetLang;
-        String cached = GoogleTranslator.getCached(sourceText, srcHint, dst);
+        OfflineTranslationPack.Direction direction = offlineDirection;
+        String cached = cachedTranslation(sourceText);
         if (cached != null) {
             showResultCard(cached, sourceText, anchorViewRect, true);
             return;
@@ -1298,7 +1462,8 @@ final class TranslateOverlay extends FrameLayout {
         showLoadingCard(anchorViewRect);
         activeTask = worker.submit(() -> {
             try {
-                String translated = GoogleTranslator.translate(sourceText, srcHint, dst);
+                String translated = direction == null ? GoogleTranslator.translate(sourceText, srcHint, dst)
+                        : offlineTranslator.translate(sourceText, direction);
                 main.post(() -> {
                     if (closed || paused || gen != scanGeneration) return;
                     showResultCard(translated, sourceText, anchorViewRect, true);
@@ -1312,6 +1477,11 @@ final class TranslateOverlay extends FrameLayout {
                 });
             }
         });
+    }
+
+    private String cachedTranslation(String sourceText) {
+        return offlineDirection == null ? GoogleTranslator.getCached(sourceText, "auto", targetLang)
+                : offlineTranslator.getCached(sourceText, offlineDirection);
     }
 
     private static String joinParagraphs(List<String> paragraphs) {
@@ -1360,7 +1530,7 @@ final class TranslateOverlay extends FrameLayout {
             resultOriginal.setVisibility(GONE);
         }
         resultCopyBtn.setVisibility(hasContent ? VISIBLE : GONE);
-        resultSpeakBtn.setVisibility(hasContent ? VISIBLE : GONE);
+        resultSpeakBtn.setVisibility(hasContent && offlineTranslator == null ? VISIBLE : GONE);
         resultScroll.scrollTo(0, 0);
         resultCard.setVisibility(VISIBLE);
         positionResultCard(anchor);
@@ -1542,7 +1712,7 @@ final class TranslateOverlay extends FrameLayout {
         if (pendingHoverTranslate != null) main.removeCallbacks(pendingHoverTranslate);
         final String targetText = hitText;
         final Rect targetRect = new Rect(viewRect);
-        if (immediate || GoogleTranslator.getCached(targetText, "auto", targetLang) != null) {
+        if (immediate || cachedTranslation(targetText) != null) {
             translateSnippet(targetText, targetRect);
         } else {
             pendingHoverTranslate = () -> {
@@ -1589,6 +1759,7 @@ final class TranslateOverlay extends FrameLayout {
     void closeOverlay() {
         if (closed) return;
         closed = true;
+        dismissOfflineLanguagePicker();
         cancelPendingWork();
         if (tts != null) {
             try {
@@ -1597,7 +1768,7 @@ final class TranslateOverlay extends FrameLayout {
             } catch (Exception ignored) { }
             tts = null;
         }
-        worker.shutdownNow();
+        shutdownWorker();
         if (host != null) host.onClose();
     }
 
@@ -1634,14 +1805,21 @@ final class TranslateOverlay extends FrameLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        dismissOfflineLanguagePicker();
         cancelPendingWork();
         if (tts != null) {
             try { tts.shutdown(); } catch (Exception ignored) { }
             tts = null;
         }
-        worker.shutdownNow();
+        shutdownWorker();
         if (screenshot != null && !screenshot.isRecycled()) screenshot.recycle();
         super.onDetachedFromWindow();
+    }
+
+    private void shutdownWorker() {
+        if (worker.isShutdown()) return;
+        if (offlineTranslator != null) worker.execute(offlineTranslator::close);
+        worker.shutdown();
     }
 
     private int dp(float value) { return Ui.dp(getContext(), value); }

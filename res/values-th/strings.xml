@@ -1,6 +1,6 @@
 <resources>
     <string name="circle_capture_name">PenDock · วงเพื่อค้นหา</string>
-    <string name="circle_capture_description">จับภาพหนึ่งเฟรมเมื่อเลือกวงเพื่อค้นหา แล้วส่งเฉพาะส่วนที่วงไปยัง Google Lens, แอพ AI, แชร์, คัดลอก หรือบันทึก</string>
+    <string name="circle_capture_description">จับภาพหนึ่งเฟรมเมื่อเลือกวงเพื่อค้นหา แล้วส่งเฉพาะส่วนที่วงไปยัง Google Lens หรือ Baidu หรือแชร์ คัดลอก และบันทึกได้</string>
     <string name="screenshot_service_name">PenDock · จับภาพและล็อกหน้าจอ</string>
     <string name="screenshot_service_description">เรียกคำสั่งจับภาพหรือล็อกหน้าจอของระบบเมื่อเลือกจากวงเมนู หากเปิดการย่อแอพ บริการจะใช้ชื่อแพ็กเกจและกิจกรรมของหน้าต่างปัจจุบัน บริการนี้ไม่ได้ขอสิทธิ์อ่านเนื้อหาหน้าจอ</string>
     <string name="window_mode_name">PenDock · สถานะหน้าต่าง</string>
@@ -101,7 +101,7 @@
     <string name="screenshot_detail">เรียกคำสั่งจับภาพและล็อกของระบบ</string>
     <string name="window_title">ตรวจสถานะหน้าต่าง</string>
     <string name="window_detail">ใช้รายการแอพยกเว้นและคำสั่งหน้าต่างลอย</string>
-    <string name="circle_detail">ส่งส่วนที่วงไปยัง Google Lens, แชร์, คัดลอก หรือบันทึก</string>
+    <string name="circle_detail">ค้นหาส่วนที่วงด้วย Google Lens หรือ Baidu หรือแชร์ คัดลอก และบันทึกได้</string>
     <string name="app_version">v%1$s</string>
     <string name="app_description">แตะด้านข้าง M-Pencil สองครั้งเพื่อเปิดวงเมนูทางลัดบน MatePad</string>
     <string name="terms_title">ข้อกำหนดการใช้งาน</string>
@@ -112,7 +112,7 @@
     <string name="terms_compatibility">ความเข้ากันได้</string>
     <string name="terms_compatibility_detail">คำสั่งบางอย่างขึ้นอยู่กับรุ่นของ MatePad, M-Pencil, ระบบ และแอพที่กำลังใช้งาน</string>
     <string name="terms_data">ข้อมูลและการติดต่อ</string>
-    <string name="terms_data_detail">เมื่อเลือกวงเพื่อค้นหา PenDock จะส่งเฉพาะภาพส่วนที่วงไปยัง Google Lens และการตรวจสอบอัปเดตจะเชื่อมต่อกับ GitHub เฉพาะเมื่อคุณกดตรวจสอบอัปเดตเท่านั้น</string>
+    <string name="terms_data_detail">เมื่อค้นหาด้วยภาพ PenDock จะส่งเฉพาะภาพส่วนที่วงไปยังผู้ให้บริการที่คุณเลือก และการตรวจสอบอัปเดตจะเชื่อมต่อกับ GitHub เฉพาะเมื่อคุณกดตรวจสอบอัปเดตเท่านั้น</string>
     <string name="license_action">อ่านใบอนุญาตและประกาศ</string>
     <string name="contact_developer">ติดต่อผู้พัฒนา</string>
     <string name="diag_title">ตรวจสอบปัญหา &amp; ส่งออก Log</string>
@@ -176,9 +176,6 @@
     <string name="style_dial">Dial</string>
     <string name="style_minimal">Minimal</string>
     <string name="ring_size">ขนาดวงเมนู</string>
-    <string name="size_small">เล็ก</string>
-    <string name="size_normal">ปกติ</string>
-    <string name="size_large">ใหญ่</string>
     <string name="ring_dim">หรี่แสงหน้าจอเมื่อเปิดวงเมนู</string>
     <string name="ring_dim_off">ปิด</string>
     <string name="ring_blur">เบลอหน้าจอเมื่อเปิดวงเมนู</string>
@@ -245,9 +242,16 @@
     <string name="window_standard">มาตรฐาน</string>
     <string name="window_large">ใหญ่</string>
     <string name="circle_buttons">ปุ่มในวงเพื่อค้นหา</string>
-    <string name="circle_buttons_hint">แสดงคู่กับ Google Lens หลังวงพื้นที่</string>
-    <string name="circle_buttons_lens_only">วงเสร็จแล้วส่งเข้า Google Lens ทันที</string>
-    <string name="circle_lens_default">แสดงเสมอ</string>
+    <string name="circle_buttons_hint">แสดงคู่กับ %1$s หลังวงพื้นที่</string>
+    <string name="circle_buttons_open">วงเสร็จแล้วเปิด %1$s ทันที</string>
+    <string name="circle_provider_change">เปลี่ยน</string>
+    <string name="circle_provider">ผู้ให้บริการค้นหาภาพ</string>
+    <string name="circle_provider_lens">Google Lens</string>
+    <string name="circle_action_baidu">Baidu 识图</string>
+    <string name="circle_baidu_hint">แตะไอคอนกล้อง แล้วเลือก “上传图片” เพื่อใช้ภาพที่วง</string>
+    <string name="circle_baidu_confirm">อัปโหลดเฉพาะภาพที่วงไปยัง Baidu เพื่อค้นหาหรือไม่</string>
+    <string name="circle_baidu_upload">อัปโหลดภาพ</string>
+    <string name="circle_baidu_unavailable">เปิดหน้าค้นหาภาพ Baidu ไม่ได้</string>
     <string name="circle_action_lens">Lens</string>
     <string name="circle_action_share">แชร์</string>
     <string name="circle_action_copy">คัดลอก</string>
@@ -290,4 +294,19 @@
     <string name="update_open_github">เปิดหน้า GitHub</string>
     <string name="update_check_failed">ตรวจสอบอัปเดตไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง</string>
     <string name="browser_unavailable">เครื่องนี้ไม่มีเบราว์เซอร์สำหรับเปิดลิงก์</string>
+    <string name="offline_translation_title">แปลแบบออฟไลน์</string>
+    <string name="offline_translation_enable">แปลบนเครื่องนี้</string>
+    <string name="offline_translation_description">รองรับจีน ↔ อังกฤษ จีน ↔ ไทย และไทย ↔ อังกฤษ หลังติดตั้งแพ็กโมเดลแล้วจะแปลได้โดยไม่ต้องใช้อินเทอร์เน็ตหรือ Google Mobile Services</string>
+    <string name="offline_translation_download_prompt">ดาวน์โหลดแพ็กจีน อังกฤษ และไทยจาก GitHub หรือไม่ โมเดลที่ติดตั้งแล้วใช้พื้นที่ประมาณ 535 MB หรือนำเข้า ZIP ที่โหลดจากเครื่องอื่นก็ได้</string>
+    <string name="offline_translation_import">นำเข้าโมเดล ZIP</string>
+    <string name="offline_translation_import_guide">เลือกไฟล์ PenDock-Offline-*.zip จาก GitHub Releases ของ PenDock โดยไม่ต้องแตกไฟล์ สำหรับภาษาอื่น ให้มองหาแพ็ก PenDock ที่ระบุคู่ภาษาที่ต้องการ เมนูนี้ไม่รับไฟล์ ONNX, GGUF หรือ tokenizer แยกชิ้น</string>
+    <string name="offline_translation_releases">ดาวน์โหลดโมเดลบน GitHub</string>
+    <string name="offline_translation_direction">ทิศทางแปลออฟไลน์เริ่มต้น</string>
+    <string name="offline_translation_mode_tag">ออฟไลน์</string>
+    <string name="translate_source_language">ภาษาต้นทาง %1$s</string>
+    <string name="translate_target_language">ภาษาปลายทาง %1$s</string>
+    <string name="offline_translation_import_hint">ติดตั้งแพ็กแปลออฟไลน์ในหน้าตั้งค่า PenDock</string>
+    <string name="offline_translation_installing">กำลังติดตั้งแพ็กโมเดลออฟไลน์…</string>
+    <string name="offline_translation_ready">พร้อมแปลแบบออฟไลน์แล้ว</string>
+    <string name="offline_translation_import_error">ติดตั้งแพ็กออฟไลน์ไม่สำเร็จ ตรวจพื้นที่ว่างและการเชื่อมต่อ หรือนำเข้า ZIP ต้นฉบับของ PenDock</string>
 </resources>

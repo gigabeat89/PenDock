@@ -293,7 +293,11 @@ final class OcrModelManager {
         }
     }
 
-    private static HttpURLConnection openWithRedirects(String urlString) throws IOException {
+    static HttpURLConnection openWithRedirects(String urlString) throws IOException {
+        return openWithRedirects(urlString, null);
+    }
+
+    static HttpURLConnection openWithRedirects(String urlString, String range) throws IOException {
         String current = urlString;
         for (int hops = 0; hops < 6; hops++) {
             HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
@@ -301,7 +305,17 @@ final class OcrModelManager {
             conn.setConnectTimeout(12_000);
             conn.setReadTimeout(25_000);
             conn.setRequestProperty("User-Agent", "PenDock-Android/2.0");
-            int code = conn.getResponseCode();
+            if (range != null) {
+                conn.setRequestProperty("Range", range);
+                conn.setRequestProperty("Accept-Encoding", "identity");
+            }
+            int code;
+            try {
+                code = conn.getResponseCode();
+            } catch (IOException error) {
+                conn.disconnect();
+                throw error;
+            }
             if (code == HttpURLConnection.HTTP_MOVED_PERM || code == HttpURLConnection.HTTP_MOVED_TEMP
                     || code == HttpURLConnection.HTTP_SEE_OTHER || code == 307 || code == 308) {
                 String loc = conn.getHeaderField("Location");

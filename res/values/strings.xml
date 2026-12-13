@@ -1,6 +1,6 @@
 <resources>
     <string name="circle_capture_name">PenDock · Circle to Search</string>
-    <string name="circle_capture_description">Captures one frame when you start Circle to Search and lets you send the circled area to Google Lens, AI apps, share, copy, or save.</string>
+    <string name="circle_capture_description">Captures one frame when you start Circle to Search and lets you send the circled area to Google Lens or Baidu, share, copy, or save.</string>
     <string name="screenshot_service_name">PenDock · Screenshot and screen lock</string>
     <string name="screenshot_service_description">Takes screenshots or locks the screen when selected from the ring. When floating windows are enabled, it uses the current window package and activity names. It does not read on-screen content.</string>
     <string name="window_mode_name">PenDock · Window status</string>
@@ -102,7 +102,7 @@
     <string name="screenshot_detail">Use the system screenshot and lock actions</string>
     <string name="window_title">Window status</string>
     <string name="window_detail">Support app exclusions and floating windows</string>
-    <string name="circle_detail">Send a circled area to Google Lens, share, copy, or save</string>
+    <string name="circle_detail">Search a circled area with Google Lens or Baidu, share, copy, or save</string>
     <string name="app_version">v%1$s</string>
     <string name="app_description">Double-tap the side of M-Pencil to open a ring of shortcuts on MatePad.</string>
     <string name="terms_title">Terms of Service</string>
@@ -113,7 +113,7 @@
     <string name="terms_compatibility">Compatibility</string>
     <string name="terms_compatibility_detail">Some actions depend on your MatePad, M-Pencil, system version, and the app you are using.</string>
     <string name="terms_data">Data and contact</string>
-    <string name="terms_data_detail">When you use Circle to Search, PenDock sends only the circled area to Google Lens. Checking for updates connects to GitHub only when you tap Check for updates.</string>
+    <string name="terms_data_detail">When you search by image, PenDock sends only the circled area to the provider you choose. Checking for updates connects to GitHub only when you tap Check for updates.</string>
     <string name="license_action">Read license and notices</string>
     <string name="contact_developer">Contact the developer</string>
     <string name="contact_detail">Report an issue or share a suggestion by email.</string>
@@ -168,9 +168,6 @@
     <string name="style_dial">Dial</string>
     <string name="style_minimal">Minimal</string>
     <string name="ring_size">Ring size</string>
-    <string name="size_small">Small</string>
-    <string name="size_normal">Normal</string>
-    <string name="size_large">Large</string>
     <string name="ring_dim">Dim screen when ring is open</string>
     <string name="ring_dim_off">Off</string>
     <string name="ring_blur">Blur screen when ring is open</string>
@@ -237,9 +234,16 @@
     <string name="window_standard">Standard</string>
     <string name="window_large">Large</string>
     <string name="circle_buttons">Circle to Search actions</string>
-    <string name="circle_buttons_hint">Shown alongside Google Lens after circling</string>
-    <string name="circle_buttons_lens_only">Opens Google Lens immediately after circling</string>
-    <string name="circle_lens_default">Always</string>
+    <string name="circle_buttons_hint">Shown alongside %1$s after circling</string>
+    <string name="circle_buttons_open">Opens %1$s immediately after circling</string>
+    <string name="circle_provider_change">Change</string>
+    <string name="circle_provider">Image search provider</string>
+    <string name="circle_provider_lens">Google Lens</string>
+    <string name="circle_action_baidu">Baidu 识图</string>
+    <string name="circle_baidu_hint">Tap the camera icon, then “上传图片” to use the circled image.</string>
+    <string name="circle_baidu_confirm">Upload the circled image to Baidu for visual search?</string>
+    <string name="circle_baidu_upload">Upload image</string>
+    <string name="circle_baidu_unavailable">Couldn\'t open Baidu Image Search.</string>
     <string name="circle_action_lens">Lens</string>
     <string name="circle_action_share">Share</string>
     <string name="circle_action_copy">Copy</string>
@@ -291,4 +295,19 @@
     <string name="diag_share">Share</string>
     <string name="diag_email">Email developer</string>
     <string name="diag_copied">Diagnostics log copied</string>
+    <string name="offline_translation_title">Offline translation</string>
+    <string name="offline_translation_enable">Translate on this device</string>
+    <string name="offline_translation_description">Chinese ↔ English, Chinese ↔ Thai, and Thai ↔ English. Translation works offline after the model pack is installed and does not require Google Mobile Services.</string>
+    <string name="offline_translation_download_prompt">Download the Chinese, English, and Thai pack from GitHub? Allow about 535 MB of storage for the installed models. You can also import the ZIP from another device.</string>
+    <string name="offline_translation_import">Import model ZIP</string>
+    <string name="offline_translation_import_guide">Choose a ZIP named PenDock-Offline-*.zip from PenDock GitHub Releases. Keep the ZIP intact. For additional languages, look for a PenDock pack that explicitly lists your language pair. Raw ONNX, GGUF and tokenizer files cannot be imported.</string>
+    <string name="offline_translation_releases">Model downloads on GitHub</string>
+    <string name="offline_translation_direction">Default offline translation direction</string>
+    <string name="offline_translation_mode_tag">Offline</string>
+    <string name="translate_source_language">Source language, %1$s</string>
+    <string name="translate_target_language">Target language, %1$s</string>
+    <string name="offline_translation_import_hint">Install the offline translation pack in PenDock Settings.</string>
+    <string name="offline_translation_installing">Installing the offline model pack…</string>
+    <string name="offline_translation_ready">Offline translation is ready</string>
+    <string name="offline_translation_import_error">Could not install the offline model pack. Check your storage and connection, or import the original PenDock ZIP.</string>
 </resources>

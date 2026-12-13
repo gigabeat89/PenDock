@@ -6,6 +6,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -28,6 +29,8 @@ import java.util.List;
 import java.util.function.Consumer;
 
 final class RadialMenu extends FrameLayout {
+    static final int BASE_SIZE_DP = 304;
+    private static final float MAX_PREVIEW_SCALE = RingConfig.MAX_RING_SIZE_PERCENT / 100f;
     private static final PathInterpolator OPEN = new PathInterpolator(.22f, .55f, .32f, 1f);
     private static final PathInterpolator CLOSE = new PathInterpolator(.35f, 0f, .85f, .52f);
     private static final int HUB_RADIUS_DP = 44;
@@ -47,6 +50,8 @@ final class RadialMenu extends FrameLayout {
     private final int ringSize;
     private final int iconHalf, hubHalfWidth, highlightOffset;
     private final int[] screenOrigin = new int[2];
+    private final Matrix inverseRingTransform = new Matrix();
+    private final float[] ringTouchPoint = new float[2];
     private final Path segment = new Path();
     private final Path hubHex = new Path();
     private final Path cellHex = new Path();
@@ -55,7 +60,7 @@ final class RadialMenu extends FrameLayout {
     private final TextView hub, batteryStatus;
     private final Runnable close;
     private final boolean penOnly, preview, requireHover, useSeparateSurface;
-    private final float maxScale;
+    private float maxScale;
     private final String style;
     private Appearance.Palette colors;
     private final Runnable fallback = this::revealAtCenter;
@@ -137,7 +142,8 @@ final class RadialMenu extends FrameLayout {
             directionX[index] = (float) Math.cos(angle);
             directionY[index] = (float) Math.sin(angle);
         }
-        ringSize = dp(304 * maxScale);
+        // Leave room for the full slider range so the preview can resize in place.
+        ringSize = dp(BASE_SIZE_DP * (preview ? MAX_PREVIEW_SCALE : maxScale));
         iconHalf = dp(27);
         hubHalfWidth = dp(56);
         highlightOffset = dp(3);
@@ -315,8 +321,20 @@ final class RadialMenu extends FrameLayout {
 
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        updateGeometry(width, height);
+    }
+
+    void reloadPreviewSize() {
+        if (!preview) return;
+        maxScale = RingConfig.ringScale(getContext());
+        updateGeometry(getWidth(), getHeight());
+    }
+
+    private void updateGeometry(int width, int height) {
         if (width <= 0 || height <= 0) return;
-        scale = Math.min(maxScale, Math.min(width, height) / (float) dp(304));
+        float availableScale = Math.min(width, height) / (float) dp(BASE_SIZE_DP);
+        scale = preview ? maxScale * Math.min(1f, availableScale / MAX_PREVIEW_SCALE)
+                : Math.min(maxScale, availableScale);
         outerRadius = dp(buttons.length == 0 ? HUB_RADIUS_DP : buttons.length > 5 ? 130 : 119) * scale;
         float innerRadius = dp(61) * scale;
         iconOrbit = lerp(innerRadius, outerRadius, .54f);
@@ -388,7 +406,10 @@ final class RadialMenu extends FrameLayout {
             }
         } else {
             removeCallbacks(fallback);
-            if (!preview && !closing && isAttachedToWindow()) post(close);
+            if (!preview && !closing && isAttachedToWindow()) {
+                DiagLog.log("Menu", "Closing after window focus loss (revealed=" + revealed + ")");
+                post(close);
+            }
         }
     }
 
@@ -452,7 +473,10 @@ final class RadialMenu extends FrameLayout {
     // Tap the whole segment, including the space around the icon.
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         if (!penOnly || !PenInput.isTouchpad(event)) return super.dispatchTouchEvent(event);
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) dismiss();
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            DiagLog.log("Menu", "Touch ignored: touchpad in pen-only mode");
+            dismiss();
+        }
         return true;
     }
 
@@ -470,11 +494,13 @@ final class RadialMenu extends FrameLayout {
         int action = event.getActionMasked();
         if (penOnly && action == MotionEvent.ACTION_DOWN
                 && !PenInput.isPen(event, 0)) {
+            DiagLog.log("Menu", "Touch ignored: non-pen input in pen-only mode");
             dismiss();
             return true;
         }
         if (closing) return true;
         if (action == MotionEvent.ACTION_CANCEL) {
+            if (!preview && pressedPointer != -1) DiagLog.log("Menu", "Touch canceled");
             pressedPointer = -1;
             pressed = -1;
             highlight(-1);
@@ -488,6 +514,11 @@ final class RadialMenu extends FrameLayout {
         int sector = sectorAt(event.getX(pointer), event.getY(pointer));
         switch (action) {
             case MotionEvent.ACTION_DOWN:
+                if (!preview) {
+                    DiagLog.log("Menu", "Touch down (source=0x" + Integer.toHexString(event.getSource())
+                            + ", toolType=" + event.getToolType(pointer)
+                            + ", slot=" + sector + ", revealed=" + revealed + ", opening=" + opening + ")");
+                }
                 pressedPointer = pointerId;
                 hoverPending = false;
                 showBattery(false, false);
@@ -510,6 +541,7 @@ final class RadialMenu extends FrameLayout {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
                 if (pointerId != pressedPointer) return true;
+                if (!preview) DiagLog.log("Menu", "Touch up (down=" + pressed + ", up=" + sector + ")");
                 pressedPointer = -1;
                 if (sector >= 0 && sector == pressed) choose(sector);
                 else if (sector < 0 && pressed < 0) performClick();
@@ -530,6 +562,15 @@ final class RadialMenu extends FrameLayout {
     private int sectorAt(float x, float y) {
         if (!revealed || ring.getAlpha() < .65f || buttons.length == 0) return -1;
         float dx = x - centerX, dy = y - centerY;
+        if (opening && ring.getVisibility() == VISIBLE) {
+            // Convert the tap to artwork coordinates while the ring scales and rotates.
+            if (!ring.getMatrix().invert(inverseRingTransform)) return -1;
+            ringTouchPoint[0] = x - ring.getLeft();
+            ringTouchPoint[1] = y - ring.getTop();
+            inverseRingTransform.mapPoints(ringTouchPoint);
+            dx = ringTouchPoint[0] - ring.getWidth() / 2f;
+            dy = ringTouchPoint[1] - ring.getHeight() / 2f;
+        }
         if (!RingConfig.STYLE_PETALS.equals(style)) {
             float dist = (float) Math.hypot(dx, dy);
             float minR = dp(HUB_RADIUS_DP + 4) * scale;
@@ -1296,6 +1337,7 @@ final class RadialMenu extends FrameLayout {
             return;
         }
         Runnable action = actions[index];
+        DiagLog.log("Menu", "Ring selection (slot=" + index + ", enabled=" + (action != null) + ")");
         if (action != null) finish(action,
                 tools[index] == Shortcuts.Tool.FLOAT_WINDOW || tools[index] == Shortcuts.Tool.SPLIT_SCREEN ? 110 : 175);
     }

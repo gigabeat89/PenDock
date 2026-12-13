@@ -197,8 +197,8 @@ public class GuideActivity extends Activity {
                         "Shrinks the active app to one half and opens a second-app picker with pinned shortcuts, recent apps, and instant search. Adapts across landscape and portrait rotation; tap Close or press Back to expand back to full screen.")));
         addDividerRow(tools, iconRow(R.drawable.ic_circle_search,
                 t("Circle to Search (วงเพื่อค้นหา)", "Circle to Search"),
-                t("ใช้ปากกาวงพื้นที่ที่ต้องการบนหน้าจอ แล้วเลือกส่งเข้า Google Lens, แชร์, คัดลอก หรือบันทึกลง Pictures/PenDock แตะไอคอนฟันเฟืองที่แถว Circle to Search เพื่อเปิด/ปิดปุ่มเสริมได้ (ปิดครบ 3 ปุ่มจะส่งเข้า Lens ทันที)",
-                        "Circle any region on screen with the stylus, then choose Google Lens, Share, Copy, or Save to Pictures/PenDock. Tap the gear icon on Circle to Search in your ring list to toggle Share, Copy, and Save (turn all off for instant Lens).")));
+                t("ใช้ปากกาวงพื้นที่ที่ต้องการบนหน้าจอ แล้วเลือกส่งเข้า Google Lens, แชร์, คัดลอก หรือบันทึกลง Pictures/PenDock แตะฟันเฟืองที่แถว Circle to Search เพื่อเลือก Baidu 识图 หรือเปิด/ปิดปุ่มเสริม เมื่อปิดปุ่มเสริมทั้งหมด ระบบจะเปิดผู้ให้บริการที่เลือกทันที",
+                        "Circle any region on screen with the stylus, then choose Google Lens, Share, Copy, or Save to Pictures/PenDock. Tap the gear beside Circle to Search to switch to Baidu 识图 or toggle the extra actions. Turning all extras off opens your chosen provider immediately.")));
         addDividerRow(tools, iconRow(R.drawable.ic_laser,
                 t("Laser pointer (ตัวชี้เลเซอร์)", "Laser pointer"),
                 t("เปิดตัวชี้เลเซอร์เต็มจอสำหรับพรีเซนต์งาน มีจุดโฮเวอร์เรืองแสง เส้นลากจางหาย และสลับสีได้ (แดง / เขียว / ฟ้า) ดับเบิลแทปปากกาหรือกด Back/Close เพื่อออก",

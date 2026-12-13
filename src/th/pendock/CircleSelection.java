@@ -19,7 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 final class CircleSelection extends FrameLayout {
-    enum Action { LENS, SHARE, COPY, SAVE, PIN }
+    enum Action { LENS, BAIDU, SHARE, COPY, SAVE, PIN }
 
     interface Listener {
         void onAction(Action action, Bitmap crop, Rect screenBounds);
@@ -30,7 +30,8 @@ final class CircleSelection extends FrameLayout {
     private final RectF bounds = new RectF();
     private final RectF screen = new RectF();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final boolean instantLens;
+    private final boolean instantSearch;
+    private final Action searchAction;
     private final boolean instantPin;
     private final Runnable cancel;
     private final Listener onAction;
@@ -42,13 +43,14 @@ final class CircleSelection extends FrameLayout {
     private boolean hasSelection;
     private Bitmap pendingCrop;
 
-    CircleSelection(Context context, Bitmap screenshot, boolean lensAvailable,
+    CircleSelection(Context context, Bitmap screenshot, Action searchAction,
             boolean showShare, boolean showCopy, boolean showSave, boolean instantPin,
             Runnable cancel, Listener onAction) {
         super(context);
         this.screenshot = screenshot;
         this.instantPin = instantPin;
-        this.instantLens = !instantPin && !showShare && !showCopy && !showSave;
+        this.searchAction = searchAction;
+        this.instantSearch = !instantPin && !showShare && !showCopy && !showSave;
         Appearance.Palette colors = Ui.colors(context);
         this.cancel = cancel;
         this.onAction = onAction;
@@ -110,8 +112,11 @@ final class CircleSelection extends FrameLayout {
         actionBar.setPadding(padding, padding, padding, padding);
         actionBar.setBackground(Ui.border(context, colors.background, 20, colors.border));
         actionBar.setVisibility(GONE);
-        if (!instantLens && !instantPin) {
-            if (lensAvailable) addActionButton(context, colors, R.drawable.ic_lens, R.string.circle_action_lens, Action.LENS);
+        if (!instantSearch && !instantPin) {
+            if (searchAction != null) {
+                int label = searchAction == Action.BAIDU ? R.string.circle_action_baidu : R.string.circle_action_lens;
+                addActionButton(context, colors, R.drawable.ic_lens, label, searchAction);
+            }
             if (showShare) addActionButton(context, colors, R.drawable.ic_share, R.string.circle_action_share, Action.SHARE);
             if (showCopy) addActionButton(context, colors, R.drawable.ic_copy, R.string.circle_action_copy, Action.COPY);
             if (showSave) addActionButton(context, colors, R.drawable.ic_save, R.string.circle_action_save, Action.SAVE);
@@ -222,8 +227,8 @@ final class CircleSelection extends FrameLayout {
             if (crop != null) {
                 if (instantPin) {
                     onAction.onAction(Action.PIN, crop, screenBoundsRect());
-                } else if (instantLens) {
-                    onAction.onAction(Action.LENS, crop, screenBoundsRect());
+                } else if (instantSearch) {
+                    onAction.onAction(searchAction, crop, screenBoundsRect());
                 } else {
                     clearPendingCrop();
                     pendingCrop = crop;

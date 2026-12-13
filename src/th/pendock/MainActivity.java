@@ -648,6 +648,46 @@ public class MainActivity extends Activity {
         add(pen, 8);
     }
 
+    private LinearLayout ringSizeSliderRow() {
+        LinearLayout row = Ui.column(this);
+        row.setPadding(0, dp(10), 0, dp(10));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        String title = getString(R.string.ring_size);
+        header.addView(Ui.text(this, title, 14, colors.text, false),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        int initial = RingConfig.ringSizePercent(this);
+        TextView valueLabel = Ui.text(this, initial + "%", 13, colors.accent, true);
+        header.addView(valueLabel);
+        row.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(RingConfig.MAX_RING_SIZE_PERCENT);
+        slider.setMin(RingConfig.MIN_RING_SIZE_PERCENT);
+        slider.setProgress(initial);
+        slider.setThumbTintList(ColorStateList.valueOf(colors.accent));
+        slider.setProgressTintList(ColorStateList.valueOf(colors.accent));
+        slider.setProgressBackgroundTintList(ColorStateList.valueOf(colors.border));
+        slider.setContentDescription(title);
+        if (Build.VERSION.SDK_INT >= 30) slider.setStateDescription(valueLabel.getText());
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int percent, boolean fromUser) {
+                if (!fromUser) return;
+                RingConfig.setRingSizePercent(MainActivity.this, percent);
+                valueLabel.setText(percent + "%");
+                if (Build.VERSION.SDK_INT >= 30) bar.setStateDescription(valueLabel.getText());
+                if (previewMenu != null) previewMenu.reloadPreviewSize();
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(-1, -2);
+        sliderParams.topMargin = dp(6);
+        row.addView(slider, sliderParams);
+        return row;
+    }
+
     private LinearLayout dimSliderRow() {
         LinearLayout row = Ui.column(this);
         row.setPadding(0, dp(10), 0, dp(10));
@@ -1038,16 +1078,21 @@ public class MainActivity extends Activity {
         body.setPadding(dp(20), dp(12), dp(20), dp(4));
 
         LinearLayout list = card();
-        addRow(list, circleDefaultRow());
 
         TextView hint = Ui.text(this, "", 12, colors.muted, false);
         hint.setPadding(dp(4), dp(10), dp(4), 0);
+        TextView provider = Ui.text(this, "", 15, colors.text, true);
         Runnable refreshHint = () -> {
             boolean anyOn = RingConfig.isCircleShareShown(this)
                     || RingConfig.isCircleCopyShown(this)
                     || RingConfig.isCircleSaveShown(this);
-            hint.setText(getString(anyOn ? R.string.circle_buttons_hint : R.string.circle_buttons_lens_only));
+            int selected = RingConfig.usesBaiduSearch(this)
+                    ? R.string.circle_action_baidu : R.string.circle_provider_lens;
+            provider.setText(getString(selected));
+            hint.setText(getString(anyOn ? R.string.circle_buttons_hint : R.string.circle_buttons_open,
+                    getString(selected)));
         };
+        addRow(list, circleProviderRow(provider, refreshHint));
 
         addRow(list, circleToggleRow(R.drawable.ic_share, R.string.circle_action_share,
                 RingConfig.isCircleShareShown(this), enabled -> {
@@ -1075,19 +1120,29 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private LinearLayout circleDefaultRow() {
+    private LinearLayout circleProviderRow(TextView label, Runnable refresh) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(54));
         row.addView(circleOptionBadge(R.drawable.ic_lens, true));
-        TextView label = Ui.text(this, getString(R.string.circle_action_lens), 15, colors.text, true);
         LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0, -2, 1);
         labelParams.setMarginStart(dp(12));
         row.addView(label, labelParams);
-        TextView badge = Ui.text(this, getString(R.string.circle_lens_default), 12, colors.accent, true);
+        TextView badge = Ui.text(this, getString(R.string.circle_provider_change), 12, colors.accent, true);
         badge.setPadding(dp(10), dp(4), dp(10), dp(4));
         badge.setBackground(Ui.shape(this, colors.accentWash, 10));
         row.addView(badge);
+        row.setOnClickListener(view -> new AlertDialog.Builder(this)
+                .setTitle(R.string.circle_provider)
+                .setSingleChoiceItems(new CharSequence[] {
+                        getString(R.string.circle_provider_lens), getString(R.string.circle_action_baidu)
+                }, RingConfig.usesBaiduSearch(this) ? 1 : 0, (dialog, selected) -> {
+                    RingConfig.setUsesBaiduSearch(this, selected == 1);
+                    refresh.run();
+                    dialog.dismiss();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show());
         return row;
     }
 
@@ -1340,7 +1395,8 @@ public class MainActivity extends Activity {
         previewScene.addView(previewWallpaper, new FrameLayout.LayoutParams(-1, -1));
         applyPreviewBlur(RingConfig.ringBlurDp(this));
         int height = getResources().getConfiguration().screenHeightDp;
-        int sceneHeight = dualPane ? Math.max(345, Math.min(445, height * 44 / 100)) : 345;
+        int minSceneHeight = (int) Math.ceil(RadialMenu.BASE_SIZE_DP * RingConfig.MAX_RING_SIZE_PERCENT / 100f);
+        int sceneHeight = dualPane ? Math.max(minSceneHeight, Math.min(445, height * 44 / 100)) : minSceneHeight;
         LinearLayout.LayoutParams stage = new LinearLayout.LayoutParams(-1, dp(sceneHeight));
         stage.topMargin = dp(10);
         previewPanel.addView(previewScene, stage);
@@ -1367,13 +1423,7 @@ public class MainActivity extends Activity {
                     else refreshPreview(shortcuts.selected());
                 }));
         addRow(appearance, ringColorRow());
-        addRow(appearance, choiceRow(R.string.ring_size, RingConfig.ringSize(this),
-                new int[] {R.string.size_small, R.string.size_normal, R.string.size_large},
-                new String[] {RingConfig.SIZE_SMALL, RingConfig.SIZE_NORMAL, RingConfig.SIZE_LARGE},
-                size -> {
-                    RingConfig.setRingSize(this, size);
-                    refreshPreview(shortcuts.selected());
-                }));
+        addRow(appearance, ringSizeSliderRow());
         addRow(appearance, dimSliderRow());
         if (Build.VERSION.SDK_INT >= 31) addRow(appearance, blurSliderRow());
         addSection(previewPanel, appearance, 8);

@@ -85,7 +85,9 @@ public class CircleShareProvider extends ContentProvider {
         File file = resolve(uri);
         if (file == null) throw new FileNotFoundException("Image not found");
         ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-        return new AssetFileDescriptor(fd, 0, file.length());
+        // WebView opens the PNG as a whole file through ContentResolver.openFileDescriptor.
+        long length = MIME_PNG.equals(getType(uri)) ? AssetFileDescriptor.UNKNOWN_LENGTH : file.length();
+        return new AssetFileDescriptor(fd, 0, length);
     }
 
     @Override public AssetFileDescriptor openTypedAssetFile(Uri uri, String mimeTypeFilter, Bundle opts,

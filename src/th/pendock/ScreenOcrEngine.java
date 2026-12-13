@@ -66,6 +66,7 @@ final class ScreenOcrEngine {
     private static OrtSession detSession;
     private static OrtSession recSession;
     private static OcrModelManager.Pack loadedPack;
+    private static boolean loadedOffline;
     private static String[] loadedDict;
     private static String detInputName;
     private static String recInputName;
@@ -95,15 +96,20 @@ final class ScreenOcrEngine {
         loadedDict = null;
     }
 
-    private static synchronized void ensureLoaded(Context context, OcrModelManager.Pack pack)
+    private static synchronized void ensureLoaded(Context context, OcrModelManager.Pack pack, boolean offline)
             throws OrtException {
-        if (!OcrModelManager.isPackReady(context, pack)) {
+        if (offline ? !OfflineTranslationPack.isReady(context) : !OcrModelManager.isPackReady(context, pack)) {
             throw new IllegalStateException("OCR pack not downloaded: " + pack.id);
+        }
+        if (loadedOffline != offline) {
+            releaseAll();
+            loadedOffline = offline;
         }
         if (env == null) env = OrtEnvironment.getEnvironment();
         int threads = Math.min(4, Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
         if (detSession == null) {
-            File detFile = OcrModelManager.detFile(context);
+            File detFile = offline ? OfflineTranslationPack.file(context, OfflineTranslationPack.OCR_DETECTOR)
+                    : OcrModelManager.detFile(context);
             try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
                 opts.setIntraOpNumThreads(threads);
                 opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
@@ -113,7 +119,8 @@ final class ScreenOcrEngine {
         }
         if (recSession == null || loadedPack != pack) {
             closeRec();
-            File recFile = OcrModelManager.recFile(context, pack);
+            File recFile = offline ? OfflineTranslationPack.file(context, pack.fileName)
+                    : OcrModelManager.recFile(context, pack);
             try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
                 opts.setIntraOpNumThreads(threads);
                 opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
@@ -138,11 +145,16 @@ final class ScreenOcrEngine {
     /** Recognizes all text lines inside a cropped box (offset back into screen coordinates). */
     static synchronized List<TextLine> recognizeRegion(Context context, OcrModelManager.Pack pack,
             Bitmap fullScreen, Rect region) throws OrtException {
+        return recognizeRegion(context, pack, fullScreen, region, false);
+    }
+
+    static synchronized List<TextLine> recognizeRegion(Context context, OcrModelManager.Pack pack,
+            Bitmap fullScreen, Rect region, boolean offline) throws OrtException {
         Rect safe = clampRect(region, fullScreen.getWidth(), fullScreen.getHeight());
         if (safe.width() < 6 || safe.height() < 6) return Collections.emptyList();
         Bitmap crop = Bitmap.createBitmap(fullScreen, safe.left, safe.top, safe.width(), safe.height());
         try {
-            List<TextLine> local = recognizeBitmap(context, pack, crop, 1280, true);
+            List<TextLine> local = recognizeBitmap(context, pack, crop, 1280, true, offline);
             List<TextLine> mapped = new ArrayList<>(local.size());
             for (TextLine line : local) {
                 Rect shifted = new Rect(line.bounds);
@@ -164,12 +176,20 @@ final class ScreenOcrEngine {
     /** Recognizes all text lines across the entire screenshot (for Point/Hover and Full-screen modes). */
     static synchronized List<TextLine> recognizeFullScreen(Context context, OcrModelManager.Pack pack,
             Bitmap screen) throws OrtException {
-        return recognizeBitmap(context, pack, screen, 1280, false);
+        return recognizeFullScreen(context, pack, screen, false);
+    }
+
+    static synchronized List<TextLine> recognizeFullScreen(Context context, OcrModelManager.Pack pack,
+            Bitmap screen, boolean offline) throws OrtException {
+        // Small launcher labels can lose letters when a high-resolution screen is reduced to 1280 px.
+        int longestSide = Math.max(screen.getWidth(), screen.getHeight());
+        int detectionSize = offline && longestSide > 1920 ? 1600 : 1280;
+        return recognizeBitmap(context, pack, screen, detectionSize, false, offline);
     }
 
     private static List<TextLine> recognizeBitmap(Context context, OcrModelManager.Pack pack,
-            Bitmap source, int maxSide, boolean singleLineFallback) throws OrtException {
-        ensureLoaded(context, pack);
+            Bitmap source, int maxSide, boolean singleLineFallback, boolean offline) throws OrtException {
+        ensureLoaded(context, pack, offline);
         List<Rect> boxes = detectBoxes(source, maxSide);
         if (boxes.isEmpty() && singleLineFallback && source.getHeight() <= source.getWidth() * 2) {
             boxes.add(new Rect(0, 0, source.getWidth(), source.getHeight()));

@@ -21,10 +21,12 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -33,9 +35,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class SettingsActivity extends Activity {
+    private static final int IMPORT_OFFLINE_MODEL = 41;
     private static final String SUPPORT_EMAIL = "gigabeat.is@gmail.com";
     private Appearance.Palette colors;
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
+    private final ExecutorService offlineModels = Executors.newSingleThreadExecutor();
+    private LinearLayout offlineModelCard;
+    private boolean installingOfflineModel;
     private TextView checkUpdateButton;
     private TextView updateStatus;
     private boolean checkingUpdate;
@@ -90,6 +96,9 @@ public class SettingsActivity extends Activity {
                 new String[] {Appearance.SYSTEM, "th", "en"});
         add(page, preferences, 14);
         add(page, ocrModelsCard(), 14);
+        offlineModelCard = card();
+        renderOfflineModelCard();
+        add(page, offlineModelCard, 14);
         add(page, termsCard(), 14);
         add(page, diagnosticsCard(), 14);
         add(page, contactCard(), 14);
@@ -310,6 +319,7 @@ public class SettingsActivity extends Activity {
         if (activeDownloadCancel != null) activeDownloadCancel.set(true);
         if (downloadDialog != null && downloadDialog.isShowing()) downloadDialog.dismiss();
         updates.shutdownNow();
+        offlineModels.shutdownNow();
         super.onDestroy();
     }
 
@@ -340,6 +350,126 @@ public class SettingsActivity extends Activity {
         int width = getResources().getConfiguration().screenWidthDp;
         row.addView(spinner, new LinearLayout.LayoutParams(Ui.dp(this, width < 400 ? 140 : 190), Ui.dp(this, 48)));
         preferences.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void renderOfflineModelCard() {
+        LinearLayout card = offlineModelCard;
+        card.removeAllViews();
+        card.addView(heading(R.string.offline_translation_title));
+        add(card, Ui.text(this, getString(R.string.offline_translation_description), 13, colors.muted, false), 6);
+
+        boolean ready = OfflineTranslationPack.isReady(this);
+        Switch enabled = new Switch(this);
+        enabled.setText(R.string.offline_translation_enable);
+        enabled.setTextColor(colors.text);
+        enabled.setMinHeight(Ui.dp(this, 48));
+        enabled.setEnabled(!installingOfflineModel);
+        enabled.setChecked(ready && OfflineTranslationPack.enabled(this));
+        enabled.setOnCheckedChangeListener((button, checked) -> {
+            if (checked && !OfflineTranslationPack.isReady(this)) {
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.offline_translation_title)
+                        .setMessage(R.string.offline_translation_download_prompt)
+                        .setPositiveButton(R.string.ocr_download, (dialog, which) -> installOfflineModel(null))
+                        .setNegativeButton(R.string.close, null)
+                        .show();
+                button.setChecked(false);
+                return;
+            }
+            OfflineTranslationPack.setEnabled(this, checked);
+        });
+        add(card, enabled, 6);
+
+        if (ready) {
+            TextView defaultDirection = Ui.text(this, getString(R.string.offline_translation_direction),
+                    14, colors.text, false);
+            Spinner directions = new Spinner(this, Spinner.MODE_DROPDOWN);
+            directions.setContentDescription(defaultDirection.getText());
+            OfflineTranslationPack.Direction[] choices = OfflineTranslationPack.Direction.values();
+            String[] labels = new String[choices.length];
+            for (int i = 0; i < choices.length; i++) labels[i] = choices[i].label;
+            ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            directions.setAdapter(adapter);
+            directions.setSelection(OfflineTranslationPack.direction(this).ordinal());
+            directions.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    OfflineTranslationPack.setDirection(SettingsActivity.this, choices[position]);
+                }
+                @Override public void onNothingSelected(AdapterView<?> parent) { }
+            });
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(defaultDirection, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(directions, new LinearLayout.LayoutParams(-2, Ui.dp(this, 48)));
+            add(card, row, 4);
+        } else if (installingOfflineModel) {
+            ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            progress.setIndeterminate(true);
+            add(card, progress, 8);
+            add(card, Ui.text(this, getString(R.string.offline_translation_installing), 13, colors.muted, false), 4);
+        } else {
+            add(card, Ui.action(this, getString(R.string.offline_translation_import), false, this::chooseOfflineModel), 6);
+        }
+        add(card, Ui.text(this, getString(R.string.offline_translation_import_guide), 13, colors.muted, false), 8);
+        add(card, Ui.action(this, getString(R.string.offline_translation_releases), false, this::openModelRelease), 6);
+    }
+
+    private void chooseOfflineModel() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType("*/*");
+        try {
+            startActivityForResult(picker, IMPORT_OFFLINE_MODEL);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, R.string.offline_translation_import_error, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openModelRelease() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(OfflineTranslationPack.RELEASE)));
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, OfflineTranslationPack.RELEASE, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == IMPORT_OFFLINE_MODEL && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            installOfflineModel(data.getData());
+        }
+    }
+
+    private void installOfflineModel(Uri document) {
+        if (installingOfflineModel || offlineModels.isShutdown()) return;
+        installingOfflineModel = true;
+        renderOfflineModelCard();
+        offlineModels.execute(() -> {
+            boolean installed = false;
+            try {
+                if (document == null) {
+                    OfflineTranslationPack.download(this);
+                } else {
+                    try (InputStream input = getContentResolver().openInputStream(document)) {
+                        if (input == null) throw new IOException("Could not open language pack");
+                        OfflineTranslationPack.install(this, input);
+                    }
+                }
+                OfflineTranslationPack.setEnabled(this, true);
+                installed = true;
+            } catch (IOException | SecurityException error) {
+                android.util.Log.w("PenDock", "Offline translation pack setup failed", error);
+            }
+            final boolean success = installed;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                installingOfflineModel = false;
+                renderOfflineModelCard();
+                Toast.makeText(this, success ? R.string.offline_translation_ready
+                        : R.string.offline_translation_import_error, Toast.LENGTH_LONG).show();
+            });
+        });
     }
 
     private LinearLayout ocrModelsCard() {

@@ -4,9 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 final class RingConfig {
-    static final String SIZE_SMALL = "small";
-    static final String SIZE_NORMAL = "normal";
-    static final String SIZE_LARGE = "large";
+    static final int MIN_RING_SIZE_PERCENT = 70;
+    static final int MAX_RING_SIZE_PERCENT = 135;
 
     static final String STYLE_PETALS = "petals";
     static final String STYLE_ORBIT = "orbit";
@@ -29,7 +28,8 @@ final class RingConfig {
     static final String WINDOW_NORMAL = "normal";
     static final String WINDOW_LARGE = "large";
 
-    private static final String RING_SIZE = "ring_size";
+    private static final String LEGACY_RING_SIZE = "ring_size";
+    private static final String RING_SIZE_PERCENT = "ring_size_percent";
     private static final String RING_STYLE = "ring_style";
     private static final String RING_THEME = "ring_theme";
     private static final String RING_HUE = "ring_color_hue";
@@ -38,6 +38,7 @@ final class RingConfig {
     private static final String LAUNCH_MODE = "launch_mode";
     private static final String WINDOW_SIZE = "floating_window_size";
     private static final String AUTO_START = "auto_start_boot";
+    private static final String CIRCLE_BAIDU = "circle_use_baidu";
     private static final String CIRCLE_SHARE = "circle_show_share";
     private static final String CIRCLE_COPY = "circle_show_copy";
     private static final String CIRCLE_SAVE = "circle_show_save";
@@ -50,21 +51,27 @@ final class RingConfig {
         return context.getSharedPreferences("tools", Context.MODE_PRIVATE);
     }
 
-    static String ringSize(Context context) {
-        String value = prefs(context).getString(RING_SIZE, SIZE_NORMAL);
-        if (SIZE_SMALL.equals(value) || SIZE_LARGE.equals(value)) return value;
-        return SIZE_NORMAL;
+    static int ringSizePercent(Context context) {
+        SharedPreferences settings = prefs(context);
+        if (settings.contains(RING_SIZE_PERCENT)) {
+            return clampRingSize(settings.getInt(RING_SIZE_PERCENT, 100));
+        }
+        String legacySize = settings.getString(LEGACY_RING_SIZE, "normal");
+        if ("small".equals(legacySize)) return 84;
+        if ("large".equals(legacySize)) return 118;
+        return 100;
     }
 
-    static void setRingSize(Context context, String size) {
-        prefs(context).edit().putString(RING_SIZE, size).apply();
+    static void setRingSizePercent(Context context, int percent) {
+        prefs(context).edit().putInt(RING_SIZE_PERCENT, clampRingSize(percent)).apply();
     }
 
     static float ringScale(Context context) {
-        String size = ringSize(context);
-        if (SIZE_SMALL.equals(size)) return 0.84f;
-        if (SIZE_LARGE.equals(size)) return 1.18f;
-        return 1.0f;
+        return ringSizePercent(context) / 100f;
+    }
+
+    private static int clampRingSize(int percent) {
+        return Math.max(MIN_RING_SIZE_PERCENT, Math.min(MAX_RING_SIZE_PERCENT, percent));
     }
 
     static String ringStyle(Context context) {
@@ -203,6 +210,14 @@ final class RingConfig {
 
     static void setAutoStart(Context context, boolean enabled) {
         prefs(context).edit().putBoolean(AUTO_START, enabled).apply();
+    }
+
+    static boolean usesBaiduSearch(Context context) {
+        return prefs(context).getBoolean(CIRCLE_BAIDU, false);
+    }
+
+    static void setUsesBaiduSearch(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(CIRCLE_BAIDU, enabled).apply();
     }
 
     static boolean isCircleShareShown(Context context) {

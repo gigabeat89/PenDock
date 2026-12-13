@@ -465,7 +465,7 @@ public class DockService extends Service {
         boolean hasExtra = RingConfig.isCircleShareShown(this)
                 || RingConfig.isCircleCopyShown(this)
                 || RingConfig.isCircleSaveShown(this);
-        if (!hasExtra && !LensShare.isAvailable(this)) {
+        if (!hasExtra && !RingConfig.usesBaiduSearch(this) && !LensShare.isAvailable(this)) {
             showLensUnavailable();
             return;
         }
@@ -503,12 +503,21 @@ public class DockService extends Service {
             Toast.makeText(this, Appearance.text(this, R.string.capture_failed), Toast.LENGTH_SHORT).show();
             return;
         }
-        CircleSelection selection = new CircleSelection(Appearance.localize(this), frame,
-                LensShare.isAvailable(this),
-                RingConfig.isCircleShareShown(this),
-                RingConfig.isCircleCopyShown(this),
-                RingConfig.isCircleSaveShown(this),
-                instantPin,
+        CircleSelection.Action searchAction = null;
+        if (!instantPin) {
+            if (RingConfig.usesBaiduSearch(this)) searchAction = CircleSelection.Action.BAIDU;
+            else if (LensShare.isAvailable(this)) searchAction = CircleSelection.Action.LENS;
+        }
+        boolean showShare = RingConfig.isCircleShareShown(this);
+        boolean showCopy = RingConfig.isCircleCopyShown(this);
+        boolean showSave = RingConfig.isCircleSaveShown(this);
+        if (!instantPin && searchAction == null && !showShare && !showCopy && !showSave) {
+            frame.recycle();
+            showLensUnavailable();
+            return;
+        }
+        CircleSelection selection = new CircleSelection(Appearance.localize(this), frame, searchAction,
+                showShare, showCopy, showSave, instantPin,
                 this::cancelCircleSearch, this::handleCircleAction);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -557,6 +566,9 @@ public class DockService extends Service {
                             android.util.Log.w("PenDock", "Could not open Google Lens for circled image", unavailable);
                             showLensUnavailable();
                         }
+                    } else if (action == CircleSelection.Action.BAIDU) {
+                        startActivity(new Intent(this, BaiduSearchActivity.class)
+                                .setData(uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     } else if (action == CircleSelection.Action.SHARE) {
                         try {
                             LensShare.share(this, uri, Appearance.text(this, R.string.circle_share_title));
