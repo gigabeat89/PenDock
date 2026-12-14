@@ -43,8 +43,7 @@ final class RadialMenu extends FrameLayout {
     private final Runnable[] actions;
     private final Shortcuts.Tool[] tools;
     private final Ring ring;
-    private final View blurLayer;
-    private final View dimLayer;
+    private final View backdrop;
     private Bitmap blurFrame;
     private final float[] angles, directionX, directionY;
     private final int ringSize;
@@ -154,7 +153,8 @@ final class RadialMenu extends FrameLayout {
             android.graphics.Rect dest = new android.graphics.Rect();
             android.view.WindowManager wm = context.getSystemService(android.view.WindowManager.class);
             android.graphics.Rect displayBounds = wm.getCurrentWindowMetrics().getBounds();
-            blurLayer = new View(context) {
+            int shade = Color.argb(Math.round(dimAlpha * 255f), 0, 0, 0);
+            backdrop = new View(context) {
                 @Override protected void onDraw(Canvas canvas) {
                     Bitmap frame = RadialMenu.this.blurFrame;
                     if (frame == null || frame.isRecycled()) return;
@@ -163,25 +163,23 @@ final class RadialMenu extends FrameLayout {
                             -screenOrigin[0] + displayBounds.width(),
                             -screenOrigin[1] + displayBounds.height());
                     canvas.drawBitmap(frame, null, dest, framePaint);
+                    // Composite the shade into the blurred backdrop before the overlay is blended.
+                    canvas.drawColor(shade);
                 }
             };
             float radius = dp(blurDp);
-            blurLayer.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
-            blurLayer.setAlpha(0f);
-            blurLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            addView(blurLayer, new LayoutParams(-1, -1));
+            backdrop.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
         } else {
             if (this.blurFrame != null) {
                 this.blurFrame.recycle();
                 this.blurFrame = null;
             }
-            blurLayer = null;
+            backdrop = new View(context);
+            backdrop.setBackgroundColor(Color.BLACK);
         }
-        dimLayer = new View(context);
-        dimLayer.setBackgroundColor(Color.BLACK);
-        dimLayer.setAlpha(0f);
-        dimLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        addView(dimLayer, new LayoutParams(-1, -1));
+        backdrop.setAlpha(0f);
+        backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(backdrop, new LayoutParams(-1, -1));
         ring = new Ring(context);
         ring.setVisibility(INVISIBLE);
         addView(ring, new LayoutParams(ringSize, ringSize));
@@ -268,13 +266,12 @@ final class RadialMenu extends FrameLayout {
     }
 
     private void applyDim() {
-        dimLayer.setAlpha(dimAlpha * dimProgress);
-        if (blurLayer != null) blurLayer.setAlpha(dimProgress);
+        backdrop.setAlpha((blurFrame != null ? 1f : dimAlpha) * dimProgress);
     }
 
     private void animateDim(float target, long duration, TimeInterpolator interpolator) {
         if (dimAnimation != null) dimAnimation.cancel();
-        if (dimAlpha <= 0f && blurLayer == null) {
+        if (dimAlpha <= 0f && blurFrame == null) {
             dimProgress = 0f;
             applyDim();
             return;
