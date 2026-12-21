@@ -89,6 +89,7 @@
     <string name="dock_stopped">Stopped</string>
     <string name="pen_near_only">Open the ring only near the screen</string>
     <string name="hmos_space_ring">Open ring with Alt + Space</string>
+    <string name="top_right_stylus_ring">Double-tap battery status with pen</string>
     <string name="theme">Theme</string>
     <string name="pen_input_hint">Touch and touchpad input supported</string>
     <string name="excluded_count">%1$d apps</string>

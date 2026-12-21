@@ -9,6 +9,17 @@ final class PenInput {
     private static final String PEN_ONLY_MENU = "pen_only_menu";
     private static final String REQUIRE_NEAR_SCREEN = "require_near_screen";
     private static final String HMOS_SPACE_RING = "hmos_space_ring";
+    private static final String TOP_RIGHT_STYLUS_RING = "top_right_stylus_ring";
+
+    static boolean isTopRightStylusRingEnabled(Context context) {
+        return context.getSharedPreferences("tools", Context.MODE_PRIVATE)
+                .getBoolean(TOP_RIGHT_STYLUS_RING, true);
+    }
+
+    static void setTopRightStylusRingEnabled(Context context, boolean enabled) {
+        context.getSharedPreferences("tools", Context.MODE_PRIVATE).edit()
+                .putBoolean(TOP_RIGHT_STYLUS_RING, enabled).apply();
+    }
 
     static boolean isHmosSpaceRingEnabled(Context context) {
         return context.getSharedPreferences("tools", Context.MODE_PRIVATE)

@@ -72,6 +72,7 @@ final class DiagLog {
         sb.append("penOnlyMenu=").append(PenInput.isPenOnlyMenu(context))
                 .append(", requireNearScreen=").append(PenInput.requiresNearScreen(context))
                 .append(", altSpaceRing=").append(PenInput.isHmosSpaceRingEnabled(context))
+                .append(", topRightRing=").append(PenInput.isTopRightStylusRingEnabled(context))
                 .append(", autoStart=").append(RingConfig.isAutoStart(context)).append('\n');
         sb.append("style=").append(RingConfig.ringStyle(context))
                 .append(", theme=").append(RingConfig.ringTheme(context))

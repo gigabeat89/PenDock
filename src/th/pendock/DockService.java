@@ -81,6 +81,7 @@ public class DockService extends Service {
         if (running == active) return;
         running = active;
         DockTileService.requestUpdate(this);
+        WindowModeMonitor.refreshTracking();
         for (Runnable listener : stateListeners) main.post(listener);
     }
     private WindowManager manager;
@@ -169,6 +170,16 @@ public class DockService extends Service {
     };
 
     private void handleKeyboardRingTrigger() {
+        handleDirectRingTrigger(Float.NaN, Float.NaN);
+    }
+
+    private void handleTopRightRingTrigger(float rawX, float rawY) {
+        DiagLog.log("Stylus", "TOP_RIGHT_DOUBLE_TAP received at ("
+                + Math.round(rawX) + "," + Math.round(rawY) + ")");
+        handleDirectRingTrigger(rawX, rawY);
+    }
+
+    private void handleDirectRingTrigger(float anchorX, float anchorY) {
         if (!running || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
         if (circleSelection != null) cancelCircleSearch();
         else if (extractOverlay != null) cancelExtractTextOverlay();
@@ -186,7 +197,7 @@ public class DockService extends Service {
         } else if (menu != null) {
             menu.dismiss();
         } else {
-            showMenu(false);
+            showMenu(false, anchorX, anchorY);
         }
     }
 
@@ -268,6 +279,8 @@ public class DockService extends Service {
             WindowModeMonitor.setFloatingPingListener((windowId, packageName, bounds) ->
                     main.post(() -> showFloatingPulse(windowId, packageName, bounds, false)));
             WindowModeMonitor.setKeyTriggerListener(() -> main.post(this::handleKeyboardRingTrigger));
+            WindowModeMonitor.setCornerTriggerListener((rawX, rawY) ->
+                    main.post(() -> handleTopRightRingTrigger(rawX, rawY)));
         }
         return START_STICKY;
     }
@@ -319,6 +332,10 @@ public class DockService extends Service {
     }
 
     private void showMenu(boolean useHover) {
+        showMenu(useHover, Float.NaN, Float.NaN);
+    }
+
+    private void showMenu(boolean useHover, float anchorX, float anchorY) {
         if (menu != null || circleSelection != null
                 || extractOverlay != null
                 || (colorPickerOverlay != null && !colorPickerOverlay.isPaused())
@@ -344,13 +361,14 @@ public class DockService extends Service {
         if (blurDp > 0 && Build.VERSION.SDK_INT >= 31
                 && !manager.isCrossWindowBlurEnabled() && CircleCaptureService.isReady()) {
             CircleCaptureService.captureFastForBlur(frame ->
-                    attachMenu(request, useHover, focused, openFloating, visibleApps, frame));
+                    attachMenu(request, useHover, anchorX, anchorY, focused, openFloating, visibleApps, frame));
             return;
         }
-        attachMenu(request, useHover, focused, openFloating, visibleApps, null);
+        attachMenu(request, useHover, anchorX, anchorY, focused, openFloating, visibleApps, null);
     }
 
-    private void attachMenu(int request, boolean useHover, WindowModeMonitor.FocusedApp focused,
+    private void attachMenu(int request, boolean useHover, float anchorX, float anchorY,
+            WindowModeMonitor.FocusedApp focused,
             Map<String, WindowModeMonitor.FloatingWindow> openFloating, Set<String> visibleApps, Bitmap blurFrame) {
         if (request != menuRequest || !running || menu != null || circleSelection != null
                 || extractOverlay != null
@@ -379,12 +397,14 @@ public class DockService extends Service {
             }
         }
         Rect bounds = displayBounds();
+        float fallbackX = Float.isNaN(anchorX) ? bounds.exactCenterX() : anchorX;
+        float fallbackY = Float.isNaN(anchorY) ? bounds.exactCenterY() : anchorY;
         Intent activeTarget = SystemScreenshot.isReady() && SystemScreenshot.tracksActiveApp() && focused != null
                 ? focused.floatingIntent : null;
         boolean alreadyWindowed = focused != null && focused.alreadyWindowed;
         boolean alreadySplit = focused != null && focused.alreadySplit;
         RadialMenu[] menuRef = new RadialMenu[1];
-        RadialMenu opened = new RadialMenu(menuContext, bounds.exactCenterX(), bounds.exactCenterY(), useHover,
+        RadialMenu opened = new RadialMenu(menuContext, fallbackX, fallbackY, useHover,
                 this::lockScreen, this::takeScreenshot, this::startCircleSearch, this::startLaserPointer,
                 this::startTranslate, this::startPinToScreen, this::startExtractText, this::startColorPicker,
                 () -> detach(menuRef[0]),
@@ -2722,6 +2742,7 @@ public class DockService extends Service {
     @Override public void onDestroy() {
         WindowModeMonitor.setFloatingPingListener(null);
         WindowModeMonitor.setKeyTriggerListener(null);
+        WindowModeMonitor.setCornerTriggerListener(null);
         if (listening) {
             unregisterReceiver(stylus);
             unregisterReceiver(screenChange);

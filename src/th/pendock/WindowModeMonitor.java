@@ -2,18 +2,28 @@ package th.pendock;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.KeyguardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Insets;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.LruCache;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
@@ -38,6 +48,10 @@ public class WindowModeMonitor extends AccessibilityService {
         void onHmosSpaceTriggered();
     }
 
+    interface CornerTriggerListener {
+        void onTopRightStylusDoubleTap(float rawX, float rawY);
+    }
+
     static final class FloatingWindow {
         final int windowId;
         final Rect bounds;
@@ -59,6 +73,16 @@ public class WindowModeMonitor extends AccessibilityService {
     private static WindowModeMonitor connected;
     private static volatile FloatingPingListener floatingPingListener;
     private static volatile KeyTriggerListener keyTriggerListener;
+    private static volatile CornerTriggerListener cornerTriggerListener;
+    private TopRightTriggerView topRightTriggerView;
+    private View statusBarProbeView;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable disarmTransient = this::onTransientStatusBarExpired;
+    private int topRightWidth;
+    private int topRightHeight;
+    private int statusBarInsetTop;
+    private boolean statusBarVisible;
+    private boolean transientArmed;
     private boolean metaKeyHeld;
     private boolean consumedMetaSpace;
 
@@ -87,6 +111,10 @@ public class WindowModeMonitor extends AccessibilityService {
 
     static void setKeyTriggerListener(KeyTriggerListener listener) {
         keyTriggerListener = listener;
+    }
+
+    static void setCornerTriggerListener(CornerTriggerListener listener) {
+        cornerTriggerListener = listener;
     }
 
     static void recordRecent(Context context, String packageName) {
@@ -405,6 +433,362 @@ public class WindowModeMonitor extends AccessibilityService {
         }
         setServiceInfo(info);
         if (tracking) seedFocusState();
+        syncTopRightTrigger();
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        syncTopRightTrigger();
+    }
+
+    private static final long TRANSIENT_STATUS_BAR_MS = 5500L;
+
+    private int topRightZoneWidth() {
+        return Ui.dp(this, 112);
+    }
+
+    private int topEdgeSwipeWidth() {
+        int displayWidth = usableDisplay().width();
+        return Math.max(topRightZoneWidth(), displayWidth / 2 - Ui.dp(this, 120));
+    }
+
+    private int topEdgeSwipeHeight() {
+        return Ui.dp(this, 13);
+    }
+
+    private int topRightZoneHeight() {
+        int statusBar = statusBarInsetTop;
+        if (statusBar <= 0) {
+            int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (resId > 0) statusBar = getResources().getDimensionPixelSize(resId);
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowManager wm = getSystemService(WindowManager.class);
+                if (wm != null) {
+                    int insetTop = wm.getMaximumWindowMetrics().getWindowInsets()
+                            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
+                    if (insetTop > 0) statusBar = Math.max(statusBar, insetTop);
+                }
+            }
+        }
+        int padded = (statusBar > 0 ? statusBar : Ui.dp(this, 24)) + Ui.dp(this, 6);
+        int minHeight = Ui.dp(this, 30);
+        int maxHeight = Ui.dp(this, 46);
+        return Math.max(minHeight, Math.min(maxHeight, padded));
+    }
+
+    private boolean isBatteryZoneActive() {
+        return statusBarVisible || transientArmed;
+    }
+
+    private WindowManager.LayoutParams topRightLayoutParams(int width, int height) {
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                width, height,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.RIGHT;
+        params.x = 0;
+        params.y = 0;
+        params.setTitle("PenDock battery trigger");
+        if (Build.VERSION.SDK_INT >= 30) {
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            params.setFitInsetsTypes(0);
+        }
+        return params;
+    }
+
+    private void syncTopRightTrigger() {
+        boolean want = PenInput.isTopRightStylusRingEnabled(this)
+                && (DockService.running || DockService.isEnabled(this))
+                && Settings.canDrawOverlays(this);
+        if (!want) {
+            removeTopRightTrigger();
+            return;
+        }
+        WindowManager wm = getSystemService(WindowManager.class);
+        if (wm == null) return;
+        boolean active = isBatteryZoneActive();
+        int width = active ? topRightZoneWidth() : topEdgeSwipeWidth();
+        int height = active ? topRightZoneHeight() : topEdgeSwipeHeight();
+        if (topRightTriggerView != null) {
+            if (width != topRightWidth || height != topRightHeight) {
+                try {
+                    wm.updateViewLayout(topRightTriggerView, topRightLayoutParams(width, height));
+                    topRightWidth = width;
+                    topRightHeight = height;
+                } catch (RuntimeException ignored) { }
+            }
+            if (statusBarProbeView != null) statusBarProbeView.requestApplyInsets();
+            return;
+        }
+        TopRightTriggerView view = new TopRightTriggerView(this);
+        try {
+            wm.addView(view, topRightLayoutParams(width, height));
+            topRightTriggerView = view;
+            topRightWidth = width;
+            topRightHeight = height;
+            attachStatusBarProbe();
+            DiagLog.log("Corner", "Battery trigger attached (" + width + "x" + height + ", active=" + active + ")");
+        } catch (RuntimeException unavailable) {
+            DiagLog.log("Corner", "Battery trigger attach failed: " + unavailable.getClass().getSimpleName());
+        }
+    }
+
+    private void attachStatusBarProbe() {
+        if (statusBarProbeView != null) return;
+        // Must use application context WindowManager so the probe uses an APPLICATION_OVERLAY token
+        // below StatusBar (not AccessibilityService's token above StatusBar), receiving live status bar insets.
+        WindowManager appWm = getApplicationContext().getSystemService(WindowManager.class);
+        if (appWm == null) return;
+        View probe = new View(getApplicationContext()) {
+            @Override protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                requestApplyInsets();
+            }
+
+            @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+                if (insets != null) {
+                    boolean visible;
+                    int top;
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        visible = insets.isVisible(WindowInsets.Type.statusBars());
+                        top = insets.getInsets(WindowInsets.Type.statusBars()).top;
+                    } else {
+                        top = insets.getSystemWindowInsetTop();
+                        visible = top > 0;
+                    }
+                    updateTopRightStatusBarState(visible, top);
+                }
+                return insets;
+            }
+        };
+        probe.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                1, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.setTitle("PenDock status bar probe");
+        if (Build.VERSION.SDK_INT >= 30) {
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            params.setFitInsetsTypes(0);
+        }
+        try {
+            appWm.addView(probe, params);
+            statusBarProbeView = probe;
+        } catch (RuntimeException unavailable) {
+            DiagLog.log("Corner", "Status bar probe attach failed: " + unavailable.getClass().getSimpleName());
+        }
+    }
+
+    private void updateTopRightStatusBarState(boolean visible, int insetTop) {
+        if (insetTop > 0) statusBarInsetTop = insetTop;
+        boolean changed = (visible != statusBarVisible);
+        statusBarVisible = visible;
+        if (changed) {
+            main.removeCallbacks(disarmTransient);
+            transientArmed = false;
+        }
+        applyTopRightBounds();
+    }
+
+    private void armTransientStatusBar() {
+        if (statusBarVisible || topRightTriggerView == null) return;
+        transientArmed = true;
+        main.removeCallbacks(disarmTransient);
+        main.postDelayed(disarmTransient, TRANSIENT_STATUS_BAR_MS);
+        applyTopRightBounds();
+    }
+
+    private void onTransientStatusBarExpired() {
+        if (!transientArmed) return;
+        transientArmed = false;
+        if (topRightTriggerView != null) topRightTriggerView.resetTap();
+        applyTopRightBounds();
+    }
+
+    private void applyTopRightBounds() {
+        TopRightTriggerView view = topRightTriggerView;
+        if (view == null) return;
+        boolean active = isBatteryZoneActive();
+        if (!active) view.resetTap();
+        int width = active ? topRightZoneWidth() : topEdgeSwipeWidth();
+        int height = active ? topRightZoneHeight() : topEdgeSwipeHeight();
+        if (width == topRightWidth && height == topRightHeight) return;
+        WindowManager wm = getSystemService(WindowManager.class);
+        if (wm == null) return;
+        try {
+            wm.updateViewLayout(view, topRightLayoutParams(width, height));
+            topRightWidth = width;
+            topRightHeight = height;
+            DiagLog.log("Corner", "Battery trigger mode="
+                    + (statusBarVisible ? "statusBar" : transientArmed ? "transient" : "edgeStrip")
+                    + " (" + width + "x" + height + ")");
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void removeTopRightTrigger() {
+        main.removeCallbacks(disarmTransient);
+        View view = topRightTriggerView;
+        View probe = statusBarProbeView;
+        topRightTriggerView = null;
+        statusBarProbeView = null;
+        topRightWidth = 0;
+        topRightHeight = 0;
+        statusBarInsetTop = 0;
+        statusBarVisible = false;
+        transientArmed = false;
+        WindowManager wm = getSystemService(WindowManager.class);
+        if (wm == null) return;
+        if (probe != null) {
+            WindowManager appWm = getApplicationContext().getSystemService(WindowManager.class);
+            if (appWm != null) {
+                try {
+                    appWm.removeViewImmediate(probe);
+                } catch (RuntimeException ignored) { }
+            }
+        }
+        if (view != null) {
+            try {
+                wm.removeViewImmediate(view);
+            } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private final class TopRightTriggerView extends View {
+        private static final long MAX_TAP_DURATION_MS = 380L;
+        private static final long DOUBLE_TAP_GAP_MS = 520L;
+        private final float tapSlopSq;
+        private final float doubleTapSlopSq;
+        private final float edgeRevealSwipePx;
+        private final float fingerSwipePx;
+        private final float fingerQuickFlickPx;
+        private final float penSwipePx;
+        private boolean activePen;
+        private boolean gestureStartedInEdgeMode;
+        private boolean moved;
+        private boolean swipeFired;
+        private float downX, downY;
+        private long downTime;
+        private float lastPenTapX, lastPenTapY;
+        private long lastPenTapTime;
+
+        TopRightTriggerView(Context context) {
+            super(context);
+            float tapSlop = Ui.dp(context, 26);
+            float doubleTapSlop = Ui.dp(context, 120);
+            tapSlopSq = tapSlop * tapSlop;
+            doubleTapSlopSq = doubleTapSlop * doubleTapSlop;
+            edgeRevealSwipePx = Ui.dp(context, 10);
+            fingerSwipePx = Ui.dp(context, 22);
+            fingerQuickFlickPx = Ui.dp(context, 16);
+            penSwipePx = Ui.dp(context, 30);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void resetTap() {
+            lastPenTapTime = 0L;
+            moved = true;
+            swipeFired = false;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (event == null) return false;
+            int action = event.getActionMasked();
+            float rawX = event.getRawX();
+            float rawY = event.getRawY();
+            long now = event.getEventTime();
+            switch (action) {
+                case MotionEvent.ACTION_DOWN:
+                    activePen = PenInput.isPen(event, 0);
+                    gestureStartedInEdgeMode = !isBatteryZoneActive();
+                    downX = rawX;
+                    downY = rawY;
+                    downTime = now;
+                    moved = false;
+                    swipeFired = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = rawX - downX;
+                    float dy = rawY - downY;
+                    if (gestureStartedInEdgeMode) {
+                        if (!swipeFired && dy >= edgeRevealSwipePx && dy > Math.abs(dx) * 1.1f) {
+                            swipeFired = true;
+                            armTransientStatusBar();
+                        }
+                        return true;
+                    }
+                    if (activePen) {
+                        if (dx * dx + dy * dy > tapSlopSq) moved = true;
+                        if (!swipeFired && dy >= penSwipePx && dy > Math.abs(dx) * 1.35f) {
+                            swipeFired = true;
+                            lastPenTapTime = 0L;
+                            performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+                        }
+                    } else if (!swipeFired && dy >= fingerSwipePx && dy > Math.abs(dx) * 1.15f) {
+                        swipeFired = true;
+                        performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    float dx = rawX - downX;
+                    float dy = rawY - downY;
+                    if (gestureStartedInEdgeMode) {
+                        if (swipeFired || (dy >= edgeRevealSwipePx && dy > Math.abs(dx))) {
+                            armTransientStatusBar();
+                        }
+                        return true;
+                    }
+                    if (activePen) {
+                        KeyguardManager km = getSystemService(KeyguardManager.class);
+                        boolean locked = km != null && km.isKeyguardLocked();
+                        long holdMs = now - downTime;
+                        if (!locked && !swipeFired && !moved && holdMs <= MAX_TAP_DURATION_MS) {
+                            float dtX = downX - lastPenTapX;
+                            float dtY = downY - lastPenTapY;
+                            long gapMs = downTime - lastPenTapTime;
+                            if (lastPenTapTime > 0L && gapMs <= DOUBLE_TAP_GAP_MS
+                                    && (dtX * dtX + dtY * dtY) <= doubleTapSlopSq) {
+                                lastPenTapTime = 0L;
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                                if (transientArmed) {
+                                    main.removeCallbacks(disarmTransient);
+                                    transientArmed = false;
+                                    applyTopRightBounds();
+                                }
+                                CornerTriggerListener listener = cornerTriggerListener;
+                                if (listener != null) listener.onTopRightStylusDoubleTap(rawX, rawY);
+                            } else {
+                                lastPenTapTime = now;
+                                lastPenTapX = downX;
+                                lastPenTapY = downY;
+                                if (transientArmed) armTransientStatusBar();
+                            }
+                        } else if (!swipeFired && dy >= penSwipePx && dy > Math.abs(dx) * 1.25f) {
+                            lastPenTapTime = 0L;
+                            performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+                        } else {
+                            lastPenTapTime = 0L;
+                        }
+                    } else if (!swipeFired && dy >= fingerQuickFlickPx && dy > Math.abs(dx)) {
+                        performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    moved = true;
+                    swipeFired = false;
+                    return true;
+                default:
+                    return true;
+            }
+        }
     }
 
     @Override protected boolean onKeyEvent(KeyEvent event) {
@@ -554,6 +938,7 @@ public class WindowModeMonitor extends AccessibilityService {
     }
 
     @Override public boolean onUnbind(Intent intent) {
+        removeTopRightTrigger();
         if (connected == this) {
             connected = null;
             SystemScreenshot.refreshTracking();
@@ -562,6 +947,7 @@ public class WindowModeMonitor extends AccessibilityService {
     }
 
     @Override public void onDestroy() {
+        removeTopRightTrigger();
         if (connected == this) {
             connected = null;
             SystemScreenshot.refreshTracking();

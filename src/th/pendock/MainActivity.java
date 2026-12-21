@@ -624,6 +624,12 @@ public class MainActivity extends Activity {
             WindowModeMonitor.refreshTracking();
         });
         addRow(pen, hmosSpace);
+        Switch topRightRing = featureSwitch(R.string.top_right_stylus_ring, PenInput.isTopRightStylusRingEnabled(this));
+        topRightRing.setOnCheckedChangeListener((button, enabled) -> {
+            PenInput.setTopRightStylusRingEnabled(this, enabled);
+            WindowModeMonitor.refreshTracking();
+        });
+        addRow(pen, topRightRing);
         Switch autoStart = featureSwitch(R.string.auto_start_boot, RingConfig.isAutoStart(this));
         autoStart.setOnCheckedChangeListener((button, enabled) -> RingConfig.setAutoStart(this, enabled));
         addRow(pen, autoStart);

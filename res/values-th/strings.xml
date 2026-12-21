@@ -88,6 +88,7 @@
     <string name="dock_stopped">หยุดทำงาน</string>
     <string name="pen_near_only">เปิดวงเมนูเฉพาะเมื่อปากกาอยู่ใกล้จอ</string>
     <string name="hmos_space_ring">เปิดวงเมนูด้วย Alt + Space (คีย์บอร์ด)</string>
+    <string name="top_right_stylus_ring">เคาะแถบแบตเตอรี่ 2 ครั้งด้วยปากกาเพื่อเปิดวงเมนู</string>
     <string name="theme">ธีม</string>
     <string name="pen_input_hint">ใช้นิ้ว / touchpad ได้</string>
     <string name="excluded_count">%1$d แอพ</string>
