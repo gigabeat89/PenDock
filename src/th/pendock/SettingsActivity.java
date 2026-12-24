@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class SettingsActivity extends Activity {
     private static final int IMPORT_OFFLINE_MODEL = 41;
     private static final String SUPPORT_EMAIL = "gigabeat.is@gmail.com";
+    private static final String KOFI_URL = "https://ko-fi.com/gigabeat89";
     private Appearance.Palette colors;
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
     private final ExecutorService offlineModels = Executors.newSingleThreadExecutor();
@@ -101,6 +102,7 @@ public class SettingsActivity extends Activity {
         add(page, offlineModelCard, 14);
         add(page, termsCard(), 14);
         add(page, diagnosticsCard(), 14);
+        add(page, supportCard(), 14);
         add(page, contactCard(), 14);
         setContentView(scroll);
     }
@@ -776,6 +778,110 @@ public class SettingsActivity extends Activity {
                     Math.min(Ui.dp(this, 620), sh * 4 / 5));
         }
         dialog.show();
+    }
+
+    private LinearLayout supportCard() {
+        LinearLayout support = card();
+        support.addView(heading(R.string.support_title));
+        add(support, Ui.text(this, getString(R.string.support_detail), 14, colors.muted, false), 5);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView thaiBtn = Ui.action(this, getString(R.string.support_thai_qr), false,
+                this::showPromptPayQrDialog);
+        row.addView(thaiBtn, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView kofiBtn = Ui.action(this, getString(R.string.support_kofi), true, this::openKofi);
+        LinearLayout.LayoutParams kofiP = new LinearLayout.LayoutParams(0, -2, 1);
+        kofiP.setMarginStart(Ui.dp(this, 8));
+        row.addView(kofiBtn, kofiP);
+        add(support, row, 12);
+        return support;
+    }
+
+    private void openKofi() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(KOFI_URL)));
+        } catch (ActivityNotFoundException unavailable) {
+            Toast.makeText(this, R.string.browser_unavailable, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showPromptPayQrDialog() {
+        LinearLayout panel = Ui.column(this);
+        panel.setBackground(Ui.border(this, colors.surface, 18, colors.border));
+        int pad = Ui.dp(this, 18);
+        panel.setPadding(pad, pad, pad, pad);
+        panel.addView(Ui.text(this, getString(R.string.support_qr_title), 18, colors.text, true));
+        add(panel, Ui.text(this, getString(R.string.support_qr_hint), 13, colors.muted, false), 6);
+
+        ImageView qr = new ImageView(this);
+        qr.setImageResource(R.drawable.support_promptpay_qr);
+        qr.setAdjustViewBounds(true);
+        qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        qr.setBackground(Ui.shape(this, 0xffffffff, 12));
+        qr.setClipToOutline(true);
+        LinearLayout.LayoutParams qrP = new LinearLayout.LayoutParams(-1, -2);
+        qrP.topMargin = Ui.dp(this, 12);
+        panel.addView(qr, qrP);
+
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        TextView saveBtn = Ui.action(this, getString(R.string.support_qr_save), true, this::savePromptPayQr);
+        footer.addView(saveBtn, new LinearLayout.LayoutParams(-2, -2));
+        TextView closeBtn = Ui.action(this, getString(R.string.close), false, dialog::dismiss);
+        LinearLayout.LayoutParams closeP = new LinearLayout.LayoutParams(-2, -2);
+        closeP.setMarginStart(Ui.dp(this, 8));
+        footer.addView(closeBtn, closeP);
+        add(panel, footer, 14);
+
+        ScrollView qrScroll = new ScrollView(this);
+        qrScroll.addView(panel, new ScrollView.LayoutParams(-1, -2));
+        dialog.setContentView(qrScroll);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            int sw = getResources().getDisplayMetrics().widthPixels;
+            int sh = getResources().getDisplayMetrics().heightPixels;
+            dialog.getWindow().setLayout(Math.min(Ui.dp(this, 420), sw - Ui.dp(this, 32)),
+                    Math.min(ViewGroup.LayoutParams.WRAP_CONTENT, sh * 9 / 10));
+        }
+        dialog.show();
+    }
+
+    private void savePromptPayQr() {
+        offlineModels.execute(() -> {
+            Uri uri = null;
+            boolean ok = false;
+            try {
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "PenDock-PromptPay-QR.jpg");
+                values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PenDock");
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 1);
+                uri = getContentResolver().insert(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IOException("No media URI");
+                try (InputStream in = getResources().openRawResource(R.drawable.support_promptpay_qr);
+                        java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out == null) throw new IOException("No output stream");
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+                }
+                android.content.ContentValues ready = new android.content.ContentValues();
+                ready.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0);
+                ok = getContentResolver().update(uri, ready, null, null) > 0;
+            } catch (IOException | RuntimeException failure) {
+                android.util.Log.w("PenDock", "Could not save PromptPay QR", failure);
+                if (uri != null) {
+                    try { getContentResolver().delete(uri, null, null); }
+                    catch (RuntimeException ignored) { }
+                }
+            }
+            boolean saved = ok;
+            runOnUiThread(() -> Toast.makeText(this,
+                    saved ? R.string.support_qr_saved : R.string.support_qr_save_failed,
+                    Toast.LENGTH_SHORT).show());
+        });
     }
 
     private LinearLayout contactCard() {

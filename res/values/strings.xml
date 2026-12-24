@@ -119,6 +119,15 @@
     <string name="contact_developer">Contact the developer</string>
     <string name="contact_detail">Report an issue or share a suggestion by email.</string>
     <string name="contact_email">Contact by email</string>
+    <string name="support_title">Buy me a coffee</string>
+    <string name="support_detail">PenDock is free with no ads. Support future updates via PromptPay (Thailand) or Ko-fi (Global).</string>
+    <string name="support_thai_qr">Thai QR (PromptPay)</string>
+    <string name="support_kofi">Ko-fi (Global)</string>
+    <string name="support_qr_title">Thai QR · PromptPay / TrueMoney</string>
+    <string name="support_qr_hint">Scan with any Thai banking app or TrueMoney Wallet, or save the QR image to scan later.</string>
+    <string name="support_qr_save">Save QR</string>
+    <string name="support_qr_saved">Saved QR image to Pictures/PenDock</string>
+    <string name="support_qr_save_failed">Couldn\'t save QR image.</string>
     <string name="email_unavailable">No email app is available on this device.</string>
     <string name="license_unavailable">Could not open the PenDock license.</string>
     <string name="terms_contact_detail">When contacting the developer, you choose what to include and send the email yourself.</string>

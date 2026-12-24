@@ -57,6 +57,13 @@ The APK is written to `build/PenDock.apk`. The script generates a local test sig
 - Minimum Android API level 29
 - Internet access is used for update checks, model downloads, online translation, and image search. The window services use app and activity names, focus, and window geometry. Draft notes stay in the app's private storage.
 
+## Support
+
+PenDock is free with no ads. If you find it useful, you can support future updates:
+
+- **Global:** [Buy me a coffee on Ko-fi](https://ko-fi.com/gigabeat89)
+- **Thailand:** Thai QR (PromptPay / TrueMoney) is available in **Settings → Buy me a coffee** inside the app.
+
 ## License
 
 PenDock is free to use. You may share the official download links and redistribute the original, unmodified APK for free. Sale or paid distribution requires written permission. See the [PenDock Free Use License](res/raw/pendock_license.txt).

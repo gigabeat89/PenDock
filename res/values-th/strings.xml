@@ -127,6 +127,15 @@
     <string name="diag_copied">คัดลอก Log เรียบร้อยแล้ว</string>
     <string name="contact_detail">แจ้งปัญหาหรือส่งข้อเสนอแนะทางอีเมล</string>
     <string name="contact_email">ติดต่อทางอีเมล</string>
+    <string name="support_title">เลี้ยงกาแฟผู้พัฒนา (Buy me a coffee)</string>
+    <string name="support_detail">PenDock ใช้ฟรีไม่มีโฆษณา สนับสนุนการพัฒนาต่อได้ผ่าน QR พร้อมเพย์ (ไทย) หรือ Ko-fi (ต่างประเทศ)</string>
+    <string name="support_thai_qr">ไทย · QR พร้อมเพย์</string>
+    <string name="support_kofi">Global · Ko-fi</string>
+    <string name="support_qr_title">Thai QR · พร้อมเพย์ / TrueMoney</string>
+    <string name="support_qr_hint">สแกนด้วยแอพธนาคารไทยหรือ TrueMoney Wallet ได้เลย หรือกดบันทึกรูปไว้เปิดสแกนในแอพ</string>
+    <string name="support_qr_save">บันทึกรูป QR</string>
+    <string name="support_qr_saved">บันทึกรูป QR ลง Pictures/PenDock แล้ว</string>
+    <string name="support_qr_save_failed">บันทึกรูป QR ไม่สำเร็จ</string>
     <string name="email_unavailable">เครื่องนี้ไม่มีแอพอีเมลสำหรับเปิดข้อความใหม่</string>
     <string name="license_unavailable">เปิดใบอนุญาตของ PenDock ไม่ได้</string>
     <string name="terms_contact_detail">เมื่อกดติดต่อผู้พัฒนา คุณเลือกข้อมูลที่จะแนบและส่งอีเมลเองได้</string>
