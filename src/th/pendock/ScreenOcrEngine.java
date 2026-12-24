@@ -9,6 +9,10 @@ import ai.onnxruntime.TensorInfo;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.icu.text.Bidi;
+import android.text.TextDirectionHeuristics;
+import com.googlecode.tesseract.android.ResultIterator;
+import com.googlecode.tesseract.android.TessBaseAPI;
 import java.io.File;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
@@ -16,8 +20,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
-/** Pure-Java PaddleOCR PP-OCRv5 engine powered by ONNX Runtime (DBNet detector + SVTR/CRNN recognizer). */
+/** Shared PP-OCRv5 detector with a script-specific ONNX or Tesseract recognizer. */
 final class ScreenOcrEngine {
     static final class WordSpan {
         final Rect bounds;
@@ -59,12 +64,14 @@ final class ScreenOcrEngine {
     private static final float[] DET_STD = {0.229f, 0.224f, 0.225f};
     private static final float DET_THRESH = 0.46f;
     private static final float DET_BOX_THRESH = 0.55f;
+    private static final Pattern NUMBER = Pattern.compile("\\p{Nd}+(?:[.,:٫٬]\\p{Nd}+)*");
     private static final int REC_HEIGHT = 48;
     private static final int REC_MAX_WIDTH = 2048;
 
     private static OrtEnvironment env;
     private static OrtSession detSession;
     private static OrtSession recSession;
+    private static TessBaseAPI tess;
     private static OcrModelManager.Pack loadedPack;
     private static boolean loadedOffline;
     private static String[] loadedDict;
@@ -92,6 +99,10 @@ final class ScreenOcrEngine {
             try { recSession.close(); } catch (Exception ignored) { }
             recSession = null;
         }
+        if (tess != null) {
+            tess.recycle();
+            tess = null;
+        }
         loadedPack = null;
         loadedDict = null;
     }
@@ -117,8 +128,22 @@ final class ScreenOcrEngine {
                 detInputName = detSession.getInputNames().iterator().next();
             }
         }
-        if (recSession == null || loadedPack != pack) {
-            closeRec();
+        if (loadedPack == pack) return;
+        closeRec();
+        if (pack.usesTesseract()) {
+            String language = pack.fileName.substring(0, pack.fileName.indexOf('.'));
+            tess = new TessBaseAPI();
+            try {
+                if (!tess.init(OcrModelManager.ocrDir(context).getAbsolutePath(), language, TessBaseAPI.OEM_LSTM_ONLY)) {
+                    throw new IllegalStateException("Cannot initialize OCR for " + pack.id);
+                }
+                tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE);
+            } catch (RuntimeException error) {
+                closeRec();
+                throw error;
+            }
+            loadedPack = pack;
+        } else {
             File recFile = offline ? OfflineTranslationPack.file(context, pack.fileName)
                     : OcrModelManager.recFile(context, pack);
             try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
@@ -169,7 +194,7 @@ final class ScreenOcrEngine {
             }
             return mapped;
         } finally {
-            crop.recycle();
+            if (crop != fullScreen) crop.recycle();
         }
     }
 
@@ -189,22 +214,50 @@ final class ScreenOcrEngine {
 
     private static List<TextLine> recognizeBitmap(Context context, OcrModelManager.Pack pack,
             Bitmap source, int maxSide, boolean singleLineFallback, boolean offline) throws OrtException {
-        ensureLoaded(context, pack, offline);
+        ensureLoaded(context, pack.model, offline);
         List<Rect> boxes = detectBoxes(source, maxSide);
         if (boxes.isEmpty() && singleLineFallback && source.getHeight() <= source.getWidth() * 2) {
             boxes.add(new Rect(0, 0, source.getWidth(), source.getHeight()));
         }
+        if (pack == OcrModelManager.Pack.KM || pack == OcrModelManager.Pack.LO) {
+            includeStackedMarks(boxes);
+        }
         List<TextLine> results = new ArrayList<>(boxes.size());
+        float minConfidence = pack == OcrModelManager.Pack.MY ? 0.40f : 0.45f;
         for (Rect box : boxes) {
             if (Thread.currentThread().isInterrupted()) break;
             TextLine line = recognizeCrop(source, box);
-            if (line != null && !line.text.trim().isEmpty() && line.confidence >= 0.45f) {
+            if (line != null && !line.text.trim().isEmpty() && line.confidence >= minConfidence) {
+                if (pack == OcrModelManager.Pack.AR && hasRtl(line.text)) {
+                    line = readArabicLine(source, line);
+                }
                 results.add(line);
             }
         }
         results = mergeHorizontalLines(results);
         sortReadingOrder(results);
         return results;
+    }
+
+    private static void includeStackedMarks(List<Rect> boxes) {
+        // The detector sometimes splits a stack of Khmer or Lao marks off the baseline.
+        boxes.sort(Comparator.comparingInt(Rect::height).reversed());
+        for (int i = boxes.size() - 1; i > 0; i--) {
+            Rect mark = boxes.get(i);
+            for (int j = 0; j < i; j++) {
+                Rect line = boxes.get(j);
+                if (mark.height() * 2 < line.height() && line.left <= mark.left
+                        && line.right >= mark.right && Rect.intersects(line, mark)) {
+                    line.union(mark);
+                    boxes.remove(i);
+                    break;
+                }
+            }
+        }
+        for (Rect box : boxes) {
+            int pad = Math.round(box.height() * 0.13f);
+            box.inset(-pad, -pad);
+        }
     }
 
     /** Runs DBNet text detection and extracts clean expanded bounding boxes in original bitmap coordinates. */
@@ -334,8 +387,10 @@ final class ScreenOcrEngine {
                     float areaF = sbw * (float) sbh;
                     float perim = 2f * (sbw + sbh);
                     float expand = (areaF * 1.45f) / Math.max(1f, perim);
+                    // Keep Latin crops tight so small accents survive the 48 px resize.
+                    boolean latin = loadedPack == OcrModelManager.Pack.MS;
                     float padX = Math.max(2f, expand * 1.15f);
-                    float padY = Math.max(1.5f, expand * 0.90f);
+                    float padY = Math.max(1.5f, expand * (latin ? 0.50f : 0.90f));
 
                     int l = Math.max(0, Math.round((sMinX - padX) * scaleX));
                     int t = Math.max(0, Math.round((sMinY - padY) * scaleY));
@@ -401,21 +456,65 @@ final class ScreenOcrEngine {
         return result;
     }
 
-    /** Recognizes one detected text line crop with SVTR/CRNN + CTC decoding and word span estimation. */
+    /** Use Tesseract word boxes for stylus hit testing in the original screenshot. */
+    private static TextLine readTesseractLine(Bitmap source, Rect box) {
+        int height = Math.max(64, box.height());
+        int width = Math.min(REC_MAX_WIDTH, Math.round(box.width() * (float) height / box.height()));
+        Bitmap crop = Bitmap.createBitmap(source, box.left, box.top, box.width(), box.height());
+        Bitmap scaled = Bitmap.createScaledBitmap(crop, width, height, true);
+        try {
+            tess.setImage(scaled);
+            String text = tess.getUTF8Text();
+            if ((text == null || text.trim().isEmpty()) && loadedPack == OcrModelManager.Pack.MY) {
+                // Retry unsegmented Burmese lines without the single-line layout heuristics.
+                tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_RAW_LINE);
+                tess.setImage(scaled);
+                text = tess.getUTF8Text();
+            }
+            if (text == null || text.trim().isEmpty()) return null;
+            List<WordSpan> words = new ArrayList<>();
+            ResultIterator iterator = tess.getResultIterator();
+            if (iterator != null) {
+                int level = TessBaseAPI.PageIteratorLevel.RIL_WORD;
+                try {
+                    iterator.begin();
+                    do {
+                        String word = iterator.getUTF8Text(level);
+                        if (word == null || word.trim().isEmpty()) continue;
+                        Rect bounds = iterator.getBoundingRect(level);
+                        int left = box.left + Math.round(bounds.left * (float) box.width() / width);
+                        int right = box.left + Math.round(bounds.right * (float) box.width() / width);
+                        words.add(new WordSpan(new Rect(left, box.top, right, box.bottom), word.trim()));
+                    } while (iterator.next(level));
+                } finally {
+                    iterator.delete();
+                }
+            }
+            return new TextLine(box, text.trim(), tess.meanConfidence() / 100f, words);
+        } finally {
+            tess.clear();
+            tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE);
+            if (scaled != crop) scaled.recycle();
+            if (crop != source) crop.recycle();
+        }
+    }
+
     private static TextLine recognizeCrop(Bitmap source, Rect box) throws OrtException {
         Rect safe = clampRect(box, source.getWidth(), source.getHeight());
         if (safe.width() < 4 || safe.height() < 4) return null;
+
+        if (tess != null) return readTesseractLine(source, safe);
 
         int targetH = REC_HEIGHT;
         int targetW = Math.max(8, Math.min(REC_MAX_WIDTH,
                 Math.round(targetH * (safe.width() / (float) safe.height()))));
         Bitmap crop = Bitmap.createBitmap(source, safe.left, safe.top, safe.width(), safe.height());
         Bitmap resized = Bitmap.createScaledBitmap(crop, targetW, targetH, true);
-        crop.recycle();
+        if (resized != crop && crop != source) crop.recycle();
 
         int[] pixels = new int[targetW * targetH];
         resized.getPixels(pixels, 0, targetW, 0, 0, targetW, targetH);
-        resized.recycle();
+        if (resized != source) resized.recycle();
 
         int area = targetW * targetH;
         float[] input = new float[3 * area];
@@ -497,6 +596,48 @@ final class ScreenOcrEngine {
         return new TextLine(box, text, conf, words);
     }
 
+    private static boolean hasRtl(String text) {
+        return TextDirectionHeuristics.ANYRTL_LTR.isRtl(text, 0, text.length());
+    }
+
+    private static TextLine readArabicLine(Bitmap source, TextLine line) throws OrtException {
+        // Arabic recognition can skip a whole number between words. Retry only wide gaps
+        // in the visual spans, accepting confident numeric results from the same model.
+        List<WordSpan> visual = line.words;
+        for (int i = visual.size(); i >= 0; i--) {
+            WordSpan prev = i > 0 ? visual.get(i - 1) : null;
+            int left = prev == null ? line.bounds.left : prev.bounds.right;
+            int right = i == visual.size() ? line.bounds.right : visual.get(i).bounds.left;
+            if (right - left < line.bounds.height()) continue;
+            boolean partial = prev != null && NUMBER.matcher(prev.text).matches();
+            Rect gap = new Rect(partial ? prev.bounds.left : left, line.bounds.top, right, line.bounds.bottom);
+            TextLine retry = recognizeCrop(source, gap);
+            if (retry == null || retry.confidence < 0.90f || !NUMBER.matcher(retry.text).matches()) continue;
+            if (partial) {
+                if (retry.text.startsWith(prev.text)) visual.set(i - 1, retry.words.get(0));
+            } else {
+                visual.add(i, retry.words.get(0));
+            }
+        }
+        StringBuilder text = new StringBuilder();
+        List<WordSpan> words = new ArrayList<>(visual.size());
+        for (WordSpan word : visual) {
+            if (text.length() > 0) text.append(' ');
+            text.append(word.text);
+            words.add(new WordSpan(word.bounds, logicalArabic(word.text)));
+        }
+        return new TextLine(line.bounds, logicalArabic(text.toString()), line.confidence, words);
+    }
+
+    private static String logicalArabic(String visual) {
+        // CTC follows image columns. Restore logical order while keeping Latin and numeric runs intact.
+        if (!hasRtl(visual)) return visual;
+        Bidi bidi = new Bidi();
+        bidi.setReorderingMode(Bidi.REORDER_INVERSE_NUMBERS_AS_L);
+        bidi.setPara(visual, Bidi.RTL, null);
+        return bidi.writeReordered(Bidi.DO_MIRRORING | Bidi.KEEP_BASE_COMBINING);
+    }
+
     private static void flushWord(List<WordSpan> words, StringBuilder buf,
             int startT, int endT, int totalSteps, Rect lineBox) {
         if (buf.length() == 0 || startT < 0 || totalSteps <= 0) {
@@ -571,10 +712,11 @@ final class ScreenOcrEngine {
         int overlap = overlapRight - overlapLeft;
         int minWidth = Math.min(top.bounds.width(), bottom.bounds.width());
         if (overlap <= 0 || overlap < minWidth * 0.35f) return false;
-        // Require roughly aligned left edge or center so side-by-side columns don't merge.
-        int leftDiff = Math.abs(top.bounds.left - bottom.bounds.left);
+        // Align the leading edge or center so side-by-side columns don't merge.
+        int edgeDiff = hasRtl(top.text) ? Math.abs(top.bounds.right - bottom.bounds.right)
+                : Math.abs(top.bounds.left - bottom.bounds.left);
         int centerDiff = Math.abs(top.bounds.centerX() - bottom.bounds.centerX());
-        return leftDiff <= Math.max(h1, h2) * 2.2f || centerDiff <= Math.max(h1, h2) * 1.8f;
+        return edgeDiff <= Math.max(h1, h2) * 2.2f || centerDiff <= Math.max(h1, h2) * 1.8f;
     }
 
     static String joinLines(List<TextLine> lines) {
@@ -672,6 +814,8 @@ final class ScreenOcrEngine {
             combinedText = rt;
         } else if (rt.isEmpty()) {
             combinedText = lt;
+        } else if (hasRtl(lt) || hasRtl(rt)) {
+            combinedText = rt + " " + lt;
         } else {
             char prevEnd = lt.charAt(lt.length() - 1);
             char nextStart = rt.charAt(0);
@@ -729,6 +873,7 @@ final class ScreenOcrEngine {
         lines.clear();
         for (List<TextLine> row : rows) {
             row.sort(Comparator.comparingInt(l -> l.bounds.left));
+            if (row.stream().anyMatch(line -> hasRtl(line.text))) Collections.reverse(row);
             lines.addAll(row);
         }
     }

@@ -102,7 +102,7 @@ public class SettingsActivity extends Activity {
         add(page, offlineModelCard, 14);
         add(page, termsCard(), 14);
         add(page, diagnosticsCard(), 14);
-        add(page, supportCard(), 14);
+        add(page, supportCard(Ui.dp(this, width) - 2 * padding), 14);
         add(page, contactCard(), 14);
         setContentView(scroll);
     }
@@ -487,8 +487,13 @@ public class SettingsActivity extends Activity {
                 new LinearLayout.LayoutParams(0, -2, 1));
         Spinner targetSpinner = new Spinner(this, Spinner.MODE_DROPDOWN);
         targetSpinner.setPopupBackgroundDrawable(Ui.border(this, colors.surface, 12, colors.border));
+        Locale displayLocale = getResources().getConfiguration().getLocales().get(0);
+        String[] languageNames = new String[GoogleTranslator.TARGET_CODES.length];
+        for (int i = 0; i < languageNames.length; i++) {
+            languageNames[i] = GoogleTranslator.languageName(GoogleTranslator.TARGET_CODES[i], displayLocale);
+        }
         ArrayAdapter<String> targetAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, GoogleTranslator.TARGET_BADGES);
+                android.R.layout.simple_spinner_item, languageNames);
         targetAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         targetSpinner.setAdapter(targetAdapter);
         String curTarget = OcrModelManager.targetLang(this);
@@ -517,6 +522,7 @@ public class SettingsActivity extends Activity {
             storageLabel.setVisibility(totalBytes > 0 ? View.VISIBLE : View.GONE);
             list.removeAllViews();
             for (OcrModelManager.Pack pack : OcrModelManager.Pack.values()) {
+                if (pack != pack.model) continue;
                 boolean ready = OcrModelManager.isPackReady(this, pack);
                 LinearLayout row = new LinearLayout(this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
@@ -524,7 +530,19 @@ public class SettingsActivity extends Activity {
                 row.setBackground(Ui.border(this, colors.rail, 12, colors.border));
 
                 LinearLayout info = Ui.column(this);
-                info.addView(Ui.text(this, getString(pack.labelRes), 14, colors.text, true));
+                String title;
+                if (pack == OcrModelManager.Pack.MS) {
+                    java.util.StringJoiner names = new java.util.StringJoiner(", ");
+                    for (OcrModelManager.Pack language : OcrModelManager.Pack.values()) {
+                        if (language.model == pack) {
+                            names.add(GoogleTranslator.languageName(language.languageCode(), displayLocale));
+                        }
+                    }
+                    title = getString(pack.labelRes, names.toString());
+                } else {
+                    title = getString(pack.labelRes);
+                }
+                info.addView(Ui.text(this, title, 14, colors.text, true));
                 long bytes = ready ? OcrModelManager.packInstalledBytes(this, pack)
                         : OcrModelManager.estimatedDownloadBytes(this, pack);
                 TextView detail = Ui.text(this,
@@ -537,33 +555,34 @@ public class SettingsActivity extends Activity {
                 TextView btn = Ui.action(this,
                         getString(ready ? R.string.ocr_delete : R.string.ocr_download), !ready, () -> { });
                 btn.setOnClickListener(v -> {
-                    if (busy[0]) return;
-                    if (OcrModelManager.isPackReady(this, pack)) {
-                        OcrModelManager.deletePack(this, pack);
-                        rebuild[0].run();
-                        return;
-                    }
+                    if (busy[0] || updates.isShutdown()) return;
                     busy[0] = true;
                     btn.setEnabled(false);
-                    btn.setText(getString(R.string.ocr_downloading, 0));
+                    btn.setText(ready ? getString(R.string.ocr_deleting) : getString(R.string.ocr_downloading, 0));
                     updates.execute(() -> {
                         try {
-                            OcrModelManager.downloadPack(this, pack, (pct, done, total) ->
+                            // Honour the displayed action even if another window just installed the pack.
+                            if (ready) {
+                                OcrModelManager.deletePack(this, pack);
+                            } else {
+                                OcrModelManager.downloadPack(this, pack, (pct, done, total) ->
                                     runOnUiThread(() -> {
                                         if (!isFinishing() && !isDestroyed()) {
                                             btn.setText(getString(R.string.ocr_downloading, pct));
                                         }
                                     }));
+                            }
                             runOnUiThread(() -> {
                                 busy[0] = false;
                                 if (!isFinishing() && !isDestroyed()) rebuild[0].run();
                             });
                         } catch (Exception err) {
-                            android.util.Log.w("PenDock", "OCR download failed", err);
+                            android.util.Log.w("PenDock", "OCR model update failed", err);
                             runOnUiThread(() -> {
                                 busy[0] = false;
                                 if (!isFinishing() && !isDestroyed()) {
-                                    Toast.makeText(this, R.string.ocr_download_failed, Toast.LENGTH_LONG).show();
+                                    Toast.makeText(this, ready ? R.string.ocr_delete_failed
+                                            : R.string.ocr_download_failed, Toast.LENGTH_LONG).show();
                                     rebuild[0].run();
                                 }
                             });
@@ -780,21 +799,64 @@ public class SettingsActivity extends Activity {
         dialog.show();
     }
 
-    private LinearLayout supportCard() {
+    private LinearLayout supportCard(int cardWidth) {
         LinearLayout support = card();
-        support.addView(heading(R.string.support_title));
-        add(support, Ui.text(this, getString(R.string.support_detail), 14, colors.muted, false), 5);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView thaiBtn = Ui.action(this, getString(R.string.support_thai_qr), false,
-                this::showPromptPayQrDialog);
-        row.addView(thaiBtn, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView kofiBtn = Ui.action(this, getString(R.string.support_kofi), true, this::openKofi);
-        LinearLayout.LayoutParams kofiP = new LinearLayout.LayoutParams(0, -2, 1);
-        kofiP.setMarginStart(Ui.dp(this, 8));
-        row.addView(kofiBtn, kofiP);
-        add(support, row, 12);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView cup = new ImageView(this);
+        cup.setImageResource(R.drawable.ic_coffee);
+        cup.setScaleType(ImageView.ScaleType.CENTER);
+        cup.setColorFilter(colors.pick(0xff995014, 0xffffc271));
+        cup.setBackground(Ui.shape(this, colors.pick(0xfffff1d9, 0xff433323), 24));
+        int size = Ui.dp(this, 48);
+        header.addView(cup, new LinearLayout.LayoutParams(size, size));
+
+        LinearLayout label = Ui.column(this);
+        label.setPaddingRelative(Ui.dp(this, 14), 0, 0, 0);
+        label.addView(heading(R.string.support_title));
+        add(label, Ui.text(this, getString(R.string.support_detail), 14, colors.muted, false), 3);
+        header.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        support.addView(header);
+
+        View qr = supportButton(R.string.support_thai_qr, R.drawable.ic_qr_code, this::showPromptPayQrDialog);
+        View kofi = supportButton(R.string.support_kofi, R.drawable.ic_external_link, this::openKofi);
+        LinearLayout actions = new LinearLayout(this);
+        // Leave room for the longer localized label, including large system fonts.
+        qr.measure(0, 0);
+        kofi.measure(0, 0);
+        int width = cardWidth - support.getPaddingLeft() - support.getPaddingRight();
+        int gap = Ui.dp(this, 12);
+        if (2 * Math.max(qr.getMeasuredWidth(), kofi.getMeasuredWidth()) + gap > width) {
+            actions.setOrientation(LinearLayout.VERTICAL);
+            add(actions, qr, 0);
+            add(actions, kofi, 10);
+        } else {
+            actions.addView(qr, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, -2, 1);
+            second.setMarginStart(gap);
+            actions.addView(kofi, second);
+        }
+        add(support, actions, 16);
         return support;
+    }
+
+    private View supportButton(int label, int icon, Runnable callback) {
+        FrameLayout button = new FrameLayout(this);
+        int fill = colors.pick(0xfff3f6ff, 0xff252f49);
+        button.setBackground(Ui.pressable(this, fill, 12, fill));
+        button.setMinimumHeight(Ui.dp(this, 52));
+        int x = Ui.dp(this, 14), y = Ui.dp(this, 8);
+        button.setPadding(x, y, x, y);
+        TextView text = Ui.text(this, getString(label), 15, colors.accent, true);
+        text.setGravity(Gravity.CENTER);
+        text.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+        text.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(colors.accent));
+        text.setCompoundDrawablePadding(Ui.dp(this, 10));
+        text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        button.addView(text, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        button.setContentDescription(getString(label));
+        Ui.bindAction(button, callback);
+        return button;
     }
 
     private void openKofi() {
@@ -806,45 +868,57 @@ public class SettingsActivity extends Activity {
     }
 
     private void showPromptPayQrDialog() {
-        LinearLayout panel = Ui.column(this);
-        panel.setBackground(Ui.border(this, colors.surface, 18, colors.border));
-        int pad = Ui.dp(this, 18);
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        int available = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 32);
+        boolean wide = available >= Ui.dp(this, 644);
+        int width = Math.min(available, Ui.dp(this, wide ? 644 : 380));
+        int pad = Ui.dp(this, wide ? 22 : 18);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER);
         panel.setPadding(pad, pad, pad, pad);
-        panel.addView(Ui.text(this, getString(R.string.support_qr_title), 18, colors.text, true));
-        add(panel, Ui.text(this, getString(R.string.support_qr_hint), 13, colors.muted, false), 6);
 
         ImageView qr = new ImageView(this);
         qr.setImageResource(R.drawable.support_promptpay_qr);
         qr.setAdjustViewBounds(true);
         qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        qr.setBackground(Ui.shape(this, 0xffffffff, 12));
+        qr.setBackground(Ui.shape(this, 0xffffffff, 13));
         qr.setClipToOutline(true);
-        LinearLayout.LayoutParams qrP = new LinearLayout.LayoutParams(-1, -2);
-        qrP.topMargin = Ui.dp(this, 12);
-        panel.addView(qr, qrP);
+        qr.setContentDescription(getString(R.string.support_thai_qr));
+        int qrWidth = Math.min(Ui.dp(this, 304), width - 2 * pad);
+        panel.addView(qr, new LinearLayout.LayoutParams(qrWidth, -2));
 
-        android.app.Dialog dialog = new android.app.Dialog(this);
-        LinearLayout footer = new LinearLayout(this);
-        footer.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        TextView saveBtn = Ui.action(this, getString(R.string.support_qr_save), true, this::savePromptPayQr);
-        footer.addView(saveBtn, new LinearLayout.LayoutParams(-2, -2));
-        TextView closeBtn = Ui.action(this, getString(R.string.close), false, dialog::dismiss);
-        LinearLayout.LayoutParams closeP = new LinearLayout.LayoutParams(-2, -2);
-        closeP.setMarginStart(Ui.dp(this, 8));
-        footer.addView(closeBtn, closeP);
-        add(panel, footer, 14);
+        LinearLayout details = Ui.column(this);
+        if (wide) details.setPaddingRelative(Ui.dp(this, 26), 0, Ui.dp(this, 4), 0);
+        else details.setPadding(0, Ui.dp(this, 18), 0, 0);
+        details.addView(Ui.text(this, getString(R.string.support_title), 14, colors.accent, true));
+        TextView title = heading(R.string.support_qr_title);
+        title.setTextSize(22);
+        add(details, title, 6);
+        add(details, qrHint(R.string.support_qr_hint), 10);
+        add(details, qrHint(R.string.support_qr_local), 14);
+        add(details, Ui.action(this, getString(R.string.support_qr_save), true, this::savePromptPayQr), 24);
+        TextView close = Ui.action(this, getString(R.string.close), false, dialog::dismiss);
+        close.setBackground(Ui.pressable(this, colors.surface, 12, colors.surface));
+        add(details, close, 4);
+        panel.addView(details, new LinearLayout.LayoutParams(-1, -2));
 
-        ScrollView qrScroll = new ScrollView(this);
-        qrScroll.addView(panel, new ScrollView.LayoutParams(-1, -2));
-        dialog.setContentView(qrScroll);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackground(Ui.shape(this, colors.surface, 22));
+        scroll.setClipToOutline(true);
+        scroll.addView(panel, new ScrollView.LayoutParams(-1, -2));
+        dialog.setContentView(scroll);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            int sw = getResources().getDisplayMetrics().widthPixels;
-            int sh = getResources().getDisplayMetrics().heightPixels;
-            dialog.getWindow().setLayout(Math.min(Ui.dp(this, 420), sw - Ui.dp(this, 32)),
-                    Math.min(ViewGroup.LayoutParams.WRAP_CONTENT, sh * 9 / 10));
+            dialog.getWindow().setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         dialog.show();
+    }
+
+    private TextView qrHint(int label) {
+        TextView hint = Ui.text(this, getString(label), 15, colors.muted, false);
+        hint.setLineSpacing(Ui.dp(this, 3), 1);
+        return hint;
     }
 
     private void savePromptPayQr() {

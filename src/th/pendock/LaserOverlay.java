@@ -27,12 +27,18 @@ final class LaserOverlay extends FrameLayout {
     private int colorIndex;
 
     LaserOverlay(Context context, Runnable close) {
+        this(context, close, null);
+    }
+
+    LaserOverlay(Context context, Runnable close, ToolOption option) {
         super(context);
+        colorIndex = option == ToolOption.LASER_GREEN ? 1 : option == ToolOption.LASER_BLUE ? 2 : 0;
         this.close = close;
         this.colors = Ui.colors(context);
         setFocusableInTouchMode(true);
 
         canvas = new LaserCanvas(context);
+        canvas.setLaserColor(LASER_COLORS[colorIndex]);
         addView(canvas, new LayoutParams(-1, -1));
 
         LinearLayout bar = new LinearLayout(context);

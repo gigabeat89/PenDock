@@ -73,9 +73,13 @@ public class MainActivity extends Activity {
     private String focusedTool;
     private boolean pendingPermissionFocus;
     private LinearLayout headerActions, content, previewPanel, exclusionsSection, permissionsSection;
+    private LinearLayout menuItems;
+    private boolean editingSections;
+    private LinearLayout previewStage;
+    private View previewStatusBar;
     private FrameLayout previewScene;
     private PreviewWallpaper previewWallpaper;
-    private RadialMenu previewMenu;
+    private DockMenu previewMenu;
     private boolean dualPane;
     private String appliedTheme, appliedLanguage;
     private ScrollView scroll;
@@ -83,6 +87,7 @@ public class MainActivity extends Activity {
     private ExcludedApps exclusions;
     private Appearance.Palette colors;
     private boolean menuStatus;
+    private String renderedOrder;
     private final ExecutorService background = Executors.newSingleThreadExecutor();
     private final Runnable dockStateChanged = () -> {
         if (!isFinishing() && !isDestroyed() && content != null && menuStatus != DockService.running) render();
@@ -207,6 +212,11 @@ public class MainActivity extends Activity {
             tourOverlay.dismiss();
             return;
         }
+        if (editingSections) {
+            editingSections = false;
+            renderMenuItems();
+            return;
+        }
         super.onBackPressed();
     }
 
@@ -320,7 +330,7 @@ public class MainActivity extends Activity {
             bodyEn = "Tap Grant access inside the highlighted row to enable the window-tracking Accessibility service.";
         } else {
             titleTh = "ต้องเปิดสิทธิ์ \"แสดงทับแอพอื่น\" ก่อน (จำเป็น)";
-            bodyTh = "จำเป็นต้องเปิดสิทธิ์นี้ ไม่งั้นวงเมนู PenDock จะไม่สามารถใช้งานได้ กดปุ่ม Grant access ในกรอบสีแดงนี้ได้เลย";
+            bodyTh = "แตะปุ่มเปิดสิทธิ์ในแถวที่ไฮไลต์ เพื่อให้ PenDock แสดงเมนูเหนือแอพอื่นได้";
             titleEn = "Grant \"Display over other apps\" First (Required)";
             bodyEn = "PenDock cannot open or work without this permission. Tap Grant access inside the highlighted row.";
         }
@@ -391,7 +401,7 @@ public class MainActivity extends Activity {
         if (focused) {
             autoStartDockIfAllowed();
             boolean effective = DockService.running || (DockService.isEnabled(this) && Settings.canDrawOverlays(this));
-            if (content != null && menuStatus != effective) render();
+            if (content != null && (menuStatus != effective || !shortcuts.storedOrder().equals(renderedOrder))) render();
         }
     }
 
@@ -456,47 +466,47 @@ public class MainActivity extends Activity {
             int n = steps.size() + 1;
             steps.add(new MainTourOverlay.Step(
                     tourPowerButton,
-                    n + ". เปิด / ปิดวงเมนู PenDock",
-                    "วงเมนูจะเริ่มทำงานอัตโนมัติทันทีที่เปิดสิทธิ์แสดงทับแอพอื่น และแตะปุ่มนี้เพื่อเปิดหรือหยุดได้ทุกเมื่อ (หรือสลับจาก Quick Settings) เมื่อเปิดแล้วให้ถือ M-Pencil ใกล้จอและแตะด้านข้างปากกา 2 ครั้งเพื่อเรียกวงเมนูได้จากทุกหน้าจอ",
+                    n + ". เปิดหรือปิด PenDock",
+                    "เมื่ออนุญาตให้แสดงทับแอพอื่น PenDock จะเริ่มทำงานอัตโนมัติ ถือ M-Pencil ใกล้จอแล้วแตะด้านข้างปากกาสองครั้งเพื่อเปิดเมนู แตะปุ่มนี้หรือใช้การตั้งค่าด่วนเพื่อหยุดหรือเริ่มทำงานอีกครั้ง",
                     n + ". Turn PenDock On / Off",
-                    "PenDock starts automatically once Display over other apps is granted. Tap here anytime to pause or resume (or use Quick Settings), then hold M-Pencil near the screen and double-tap its side anywhere to summon the ring.",
+                    "PenDock starts when you grant Display over other apps. Hold M-Pencil near the screen and double-tap its side to open the menu. Tap here or use Quick Settings to pause or resume PenDock.",
                     true));
         }
         if (tourAddAppButton != null) {
             int n = steps.size() + 1;
             steps.add(new MainTourOverlay.Step(
                     tourAddAppButton,
-                    n + ". เพิ่มแอพและเครื่องมือลงวงเมนู",
-                    "แตะปุ่ม Add app เพื่อติ๊กเลือกแอพและเครื่องมือเสริม (แปลหน้าจอ, Circle to Search, ภาพหน้าจอ, เลเซอร์พอยเตอร์, ปุ่มโฮม/ย้อนกลับ) ได้สูงสุด 10 รายการ และกดค้างที่แถวเพื่อลากจัดลำดับได้ทันที",
+                    n + ". เพิ่มแอพและเครื่องมือในเมนู",
+                    "แตะเพิ่มแอพเพื่อเลือกแอพและเครื่องมือรวมกันได้สูงสุด 10 รายการ กดค้างที่แถวแล้วลากเพื่อจัดลำดับ เมนูทุกรูปแบบใช้รายการและลำดับเดียวกัน",
                     n + ". Add Apps & Built-in Tools",
-                    "Tap Add app to check or uncheck up to 10 apps and built-in tools (Screen Translate, Circle to Search, Screenshot, Laser Pointer, Home/Back). Press and hold any row to drag-reorder."));
+                    "Tap Add app to select up to 10 apps and tools. Press and hold a row, then drag it to reorder. Ring and Quick Panel share this list and order."));
         }
-        if (previewScene != null) {
+        if (previewStage != null) {
             int n = steps.size() + 1;
             steps.add(new MainTourOverlay.Step(
-                    previewScene,
-                    n + ". พรีวิววงเมนูแบบเรียลไทม์",
-                    "ดูหน้าตาวงเมนูจริงพร้อมลองจ่อปากกาหรือแตะทดสอบได้ทันที ทุกการเพิ่ม ลบ ลากเรียงลำดับ หรือเปลี่ยนสไตล์จะอัปเดตให้เห็นบนพื้นที่นี้สดๆ",
-                    n + ". Live Interactive Ring Preview",
-                    "Test hovering and tapping your ring right here. Every added shortcut, drag-reorder, or style tweak updates this live preview immediately."));
+                    previewStage,
+                    n + ". ตัวอย่างเมนู",
+                    "ตัวอย่างจะเปลี่ยนทันทีเมื่อเพิ่ม ลบ จัดลำดับ หรือปรับแต่งเมนู ในเมนูจริง ให้แตะเพื่อเปิด หรือกดค้างที่แปลหน้าจอ วงเพื่อค้นหา ดึงข้อความ หรือตัวชี้เลเซอร์เพื่อเลือกคำสั่งเฉพาะครั้งนี้",
+                    n + ". Live Menu Preview",
+                    "See changes here as you edit your menu. In the menu, tap to launch or press and hold Screen translate, Circle to Search, Extract text, or Laser pointer to choose an option for one use."));
         }
         if (tourAppearanceCard != null) {
             int n = steps.size() + 1;
             steps.add(new MainTourOverlay.Step(
                     tourAppearanceCard,
-                    n + ". ปรับแต่งหน้าตาวงเมนู",
-                    "เลือกสไตล์วงเมนูได้ 6 แบบ ตั้งธีมวงเมนู (สว่าง/มืด) แยกจากธีมแอพ เลือกสีวงเมนู ขนาดวง ความมืดฉากหลัง (Dim) และความเบลอพื้นหลัง (Blur) ตามชอบ",
-                    n + ". Ring Appearance",
-                    "Pick from 6 ring styles, set a Ring theme independently from the app theme, choose a Ring color, and adjust ring size, background dimming, and live backdrop blur."));
+                    n + ". รูปลักษณ์เมนู",
+                    "วงเมนูเปิดใกล้ปลายปากกา ส่วนแผงด่วนเปิดที่มุมขวาบน เลือกได้ทั้งตาราง รายการ แถบลัด และ Sidecar แต่ละแบบจำขนาดและสีแยกกัน ส่วนธีม การหรี่แสง และการเบลอใช้ร่วมกัน",
+                    n + ". Menu Appearance",
+                    "Ring opens near the pen tip. Quick Panel opens at the top right in Grid, List, Bar, or Sidecar style. Each layout saves its own size and color. Both menu types share the menu theme, dimming, and blur."));
         }
         if (tourPenControlsCard != null) {
             int n = steps.size() + 1;
             steps.add(new MainTourOverlay.Step(
                     tourPenControlsCard,
                     n + ". การควบคุมปากกา & รูปแบบการเปิดแอพ",
-                    "เลือกได้ว่าต้องใช้ปลายปากกาเท่านั้นหรือแตะด้วยนิ้วได้ ต้องจ่อใกล้จอหรือไม่ เปิดอัตโนมัติตอนเปิดเครื่อง และตั้งค่าการเปิดแอพเป็น หน้าต่างลอย (Floating), แบ่งหน้าจอ (Split screen) หรือ เต็มจอ",
+                    "ตั้งค่าให้แตะแถบสถานะสองครั้งเพื่อเปิดหรือปิดเมนูด้วยปากกาหรือนิ้ว เลือกระยะปากกา การเริ่มทำงานอัตโนมัติ และวิธีเปิดแอพได้ที่นี่",
                     n + ". Pen Controls & Launch Mode",
-                    "Configure pen-only vs touch input, near-screen trigger, auto-start on boot, and choose whether shortcuts open in Floating window, Split screen, or Full screen."));
+                    "Set up status bar double-tap with a pen, a finger or both to open and close the menu. Adjust pen proximity, auto-start and how apps open here."));
         }
         if (exclusionsSection != null) {
             int n = steps.size() + 1;
@@ -533,7 +543,7 @@ public class MainActivity extends Activity {
             return new MainTourOverlay.Step(
                     target,
                     stepNumber + ". ต้องเปิดสิทธิ์แสดงทับแอพอื่นก่อน (จำเป็น)",
-                    "จำเป็นต้องเปิดสิทธิ์ \"แสดงทับแอพอื่น\" (Display over other apps) ก่อน ไม่เช่นนั้นวงเมนู PenDock จะไม่สามารถแสดงและใช้งานได้ กดปุ่ม Grant access ในกรอบนี้ได้เลย เมื่อเปิดแล้ววงเมนูจะเริ่มทำงานให้อัตโนมัติทันที",
+                    "แตะปุ่มเปิดสิทธิ์ในแถวที่ไฮไลต์เพื่อให้ PenDock แสดงเมนูเหนือแอพอื่นได้ เมื่ออนุญาตแล้ว PenDock จะเริ่มทำงานอัตโนมัติ",
                     stepNumber + ". Grant \"Display over other apps\" First (Required)",
                     "You must grant \"Display over other apps\" first — without it, PenDock cannot open or work. Tap Grant access right inside this highlight; once granted, PenDock starts automatically.",
                     false,
@@ -567,16 +577,20 @@ public class MainActivity extends Activity {
         return menuStatus ? colors.pick(0xffeaf6ee, 0xff20392a) : colors.pick(0xfffff0f1, 0xff40272e);
     }
 
-    private void renderMenuSettings() {
+    private void renderMenuItems() {
+        menuItems.removeAllViews();
+        renderedOrder = shortcuts.storedOrder();
         List<Shortcuts.Entry> selected = shortcuts.selected();
         Collections.reverse(selected);
-        LinearLayout ringItemsSection = Ui.column(this);
+        boolean canGroup = selected.size() > 1 && !RingConfig.MENU_RING.equals(RingConfig.menuStyle(this));
+        if (!canGroup) editingSections = false;
         LinearLayout heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.setMinimumHeight(dp(48));
         LinearLayout title = new LinearLayout(this);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        title.addView(paneTitle(R.string.pinned_apps), new LinearLayout.LayoutParams(-2, -2, 1));
+        title.addView(paneTitle(editingSections ? R.string.menu_sections : R.string.pinned_apps),
+                new LinearLayout.LayoutParams(-2, -2, 1));
         TextView count = Ui.text(this, getString(R.string.ring_item_count, selected.size(), Shortcuts.LIMIT), 13, colors.muted, false);
         LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-2, -2);
         countParams.setMarginStart(dp(8));
@@ -586,19 +600,54 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1);
         titleParams.setMarginEnd(dp(10));
         heading.addView(headingSpace, titleParams);
-        TextView addBtn = Ui.action(this, getString(R.string.add_app), false, this::pickApp);
-        heading.addView(addBtn);
-        addSection(ringItemsSection, heading, 0);
+        if (editingSections) {
+            heading.addView(Ui.action(this, getString(R.string.menu_done), true, () -> {
+                editingSections = false;
+                renderMenuItems();
+            }));
+        } else heading.addView(Ui.action(this, getString(R.string.add_app), false, this::pickApp));
+        addSection(menuItems, heading, 0);
         if (selected.isEmpty()) {
-            addSection(ringItemsSection, Ui.text(this, getString(R.string.empty_ring), 14, colors.muted, false), 12);
+            addSection(menuItems, Ui.text(this, getString(R.string.empty_ring), 14, colors.muted, false), 12);
         } else {
-            if (selected.size() > 1) {
-                addSection(ringItemsSection, Ui.text(this, getString(R.string.drag_hint), 13, colors.muted, false), 7);
+            if (canGroup) {
+                LinearLayout tools = new LinearLayout(this);
+                tools.setGravity(Gravity.CENTER_VERTICAL);
+                int hint = R.string.drag_hint;
+                if (editingSections) hint = RingConfig.MENU_PANEL.equals(RingConfig.menuStyle(this))
+                        ? R.string.menu_grid_hint : R.string.menu_sections_hint;
+                tools.addView(Ui.text(this, getString(hint), 13, colors.muted, false),
+                        new LinearLayout.LayoutParams(0, -2, 1));
+                TextView edit = Ui.action(this, getString(editingSections ? R.string.color_default
+                        : R.string.menu_sections), false, () -> {
+                    if (editingSections) {
+                        RingConfig.resetSections(this);
+                        refreshPreview(shortcuts.selected());
+                    } else editingSections = true;
+                    renderMenuItems();
+                });
+                edit.setBackground(Ui.pressable(this, Color.TRANSPARENT, 10, Color.TRANSPARENT));
+                tools.addView(edit);
+                addSection(menuItems, tools, 4);
+            } else if (selected.size() > 1) {
+                addSection(menuItems, Ui.text(this, getString(R.string.drag_hint), 13, colors.muted, false), 7);
             }
-            addSection(ringItemsSection, shortcutList(selected), 10);
+            addSection(menuItems, shortcutList(selected), canGroup ? 2 : 10);
+            if (editingSections) return;
+            for (Shortcuts.Entry entry : selected) {
+                if (DockMenu.supportsOptions(entry.tool)) {
+                    addSection(menuItems, Ui.text(this, getString(R.string.menu_hold_hint), 13, colors.muted, false), 9);
+                    break;
+                }
+            }
         }
-        tourAddAppButton = ringItemsSection;
-        add(ringItemsSection, 0);
+    }
+
+    private void renderMenuSettings() {
+        menuItems = Ui.column(this);
+        renderMenuItems();
+        tourAddAppButton = menuItems;
+        add(menuItems, 0);
 
         add(Ui.text(this, getString(R.string.pen_controls), 16, colors.text, true), 19);
         LinearLayout pen = card();
@@ -624,12 +673,7 @@ public class MainActivity extends Activity {
             WindowModeMonitor.refreshTracking();
         });
         addRow(pen, hmosSpace);
-        Switch topRightRing = featureSwitch(R.string.top_right_stylus_ring, PenInput.isTopRightStylusRingEnabled(this));
-        topRightRing.setOnCheckedChangeListener((button, enabled) -> {
-            PenInput.setTopRightStylusRingEnabled(this, enabled);
-            WindowModeMonitor.refreshTracking();
-        });
-        addRow(pen, topRightRing);
+        addRow(pen, statusTapRow());
         Switch autoStart = featureSwitch(R.string.auto_start_boot, RingConfig.isAutoStart(this));
         autoStart.setOnCheckedChangeListener((button, enabled) -> RingConfig.setAutoStart(this, enabled));
         addRow(pen, autoStart);
@@ -652,6 +696,47 @@ public class MainActivity extends Activity {
                 }));
         pen.addView(windowSizeGroup, new LinearLayout.LayoutParams(-1, -2));
         add(pen, 8);
+    }
+
+    private LinearLayout statusTapRow() {
+        LinearLayout row = Ui.column(this);
+        Switch enabled = featureSwitch(R.string.status_tap, PenInput.isStatusTapEnabled(this));
+        row.addView(enabled, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout details = Ui.column(this);
+        details.addView(choiceRow(R.string.status_input, PenInput.statusTapInput(this),
+                new int[] {R.string.status_pen, R.string.status_finger, R.string.status_both},
+                new String[] {PenInput.PEN, PenInput.FINGER, PenInput.BOTH},
+                mode -> {
+                    PenInput.setStatusTapInput(this, mode);
+                    WindowModeMonitor.refreshTracking();
+                }));
+        LinearLayout guide = Ui.column(this);
+        guide.setBackground(Ui.shape(this, colors.rail, 12));
+        guide.setPadding(dp(12), dp(10), dp(12), dp(10));
+        View bar = new StatusTapPreview(this);
+        bar.setBackground(Ui.border(this, colors.surface, 10, colors.border));
+        bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        guide.addView(bar, new LinearLayout.LayoutParams(-1, dp(36)));
+        addSection(guide, Ui.text(this, getString(R.string.status_guide), 13, colors.text, false), 8);
+        details.addView(guide);
+        if (!Settings.canDrawOverlays(this)) {
+            addSection(details, Ui.action(this, getString(R.string.overlay_title), false, this::openOverlaySettings), 6);
+        } else if (!WindowModeMonitor.isReady()) {
+            addSection(details, Ui.action(this, getString(R.string.status_access, getString(R.string.window_mode_name)),
+                    false, this::openAccessibility), 6);
+        } else if (!menuStatus) {
+            addSection(details, Ui.action(this, getString(R.string.dock_on), false, this::toggleDock), 6);
+        }
+        details.setPadding(0, 0, 0, dp(12));
+        row.addView(details);
+        details.setVisibility(enabled.isChecked() ? View.VISIBLE : View.GONE);
+        enabled.setOnCheckedChangeListener((button, checked) -> {
+            PenInput.setStatusTapEnabled(this, checked);
+            previewStatusBar.setVisibility(checked ? View.VISIBLE : View.GONE);
+            details.setVisibility(checked ? View.VISIBLE : View.GONE);
+            WindowModeMonitor.refreshTracking();
+        });
+        return row;
     }
 
     private LinearLayout ringSizeSliderRow() {
@@ -849,6 +934,13 @@ public class MainActivity extends Activity {
             scroller.setFillViewport(true);
             scroller.addView(group, new FrameLayout.LayoutParams(-2, -2));
             row.addView(scroller, groupParams);
+            scroller.post(() -> {
+                for (TextView button : buttons) {
+                    if (button.isSelected() && button.getRight() > scroller.getWidth()) {
+                        scroller.scrollTo(button.getRight() - scroller.getWidth(), 0);
+                    }
+                }
+            });
         } else {
             row.addView(group, groupParams);
         }
@@ -869,7 +961,7 @@ public class MainActivity extends Activity {
         boolean isThai = "th".equals(Appearance.language(this));
         View overlayRow = permissionRow(R.string.overlay_title, R.string.overlay_detail,
                 overlay, this::openOverlaySettings, !overlay,
-                isThai ? "จำเป็นต้องเปิดสิทธิ์นี้ ไม่งั้นวงเมนู PenDock จะไม่สามารถใช้งานได้"
+                isThai ? "ต้องเปิดสิทธิ์นี้เพื่อให้ PenDock แสดงเมนูเหนือแอพอื่นได้"
                         : "Required — PenDock cannot open or work without this permission.");
         tourOverlayRow = overlayRow;
         addSection(system, overlayRow, 8);
@@ -1011,10 +1103,24 @@ public class MainActivity extends Activity {
     private LinearLayout shortcutList(List<Shortcuts.Entry> selected) {
         LinearLayout list = card();
         List<View> rows = new ArrayList<>();
+        int sections = RingConfig.sectionStarts(this, selected.size());
         for (int index = 0; index < selected.size(); index++) {
             Shortcuts.Entry app = selected.get(index);
             LinearLayout row = appRow(app);
             row.setPadding(0, 0, 0, 0);
+            boolean starts = RingConfig.startsSection(sections, index);
+            if (index > 0) {
+                View line = new View(this);
+                line.setBackgroundColor(starts ? colors.accent : colors.border);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(starts ? 2 : 1));
+                if (starts) lp.setMargins(0, dp(3), 0, dp(3));
+                list.addView(line, lp);
+            }
+            list.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            if (editingSections) {
+                if (index > 0) addSectionToggle(row, app.label, index, selected.size(), starts);
+                continue;
+            }
             ImageButton options = null;
             if (Shortcuts.Tool.CIRCLE_SEARCH.id.equals(app.id)) {
                 options = Ui.iconAction(this, R.drawable.ic_settings, R.string.circle_buttons,
@@ -1073,10 +1179,26 @@ public class MainActivity extends Activity {
                 enableShortcutDrag(row, app, source, grip, remove, options);
             }
             rows.add(row);
-            addRow(list, row);
         }
-        list.setOnDragListener((view, event) -> handleShortcutDrag(list, rows, selected, event));
+        if (!editingSections) list.setOnDragListener((view, event) -> handleShortcutDrag(list, rows, selected, event));
         return list;
+    }
+
+    private void addSectionToggle(LinearLayout row, String label, int index, int count, boolean starts) {
+        TextView toggle = Ui.text(this, getString(starts ? R.string.menu_join : R.string.menu_split),
+                13, starts ? colors.accent : colors.muted, true);
+        toggle.setPadding(dp(10), dp(6), dp(10), dp(6));
+        toggle.setBackground(Ui.border(this, starts ? colors.accentWash : colors.surface, 10,
+                starts ? colors.accent : colors.border));
+        row.addView(toggle);
+        row.setBackground(Ui.pressable(this, Color.TRANSPARENT, 10, Color.TRANSPARENT));
+        row.setContentDescription(getString(starts ? R.string.menu_join_named : R.string.menu_split_named, label));
+        row.setFocusable(true);
+        row.setOnClickListener(v -> {
+            RingConfig.toggleSection(this, index, count);
+            renderMenuItems();
+            refreshPreview(shortcuts.selected());
+        });
     }
 
     private void showCircleOptionsDialog() {
@@ -1394,32 +1516,65 @@ public class MainActivity extends Activity {
         statusParams.setMarginStart(dp(9));
         heading.addView(status, statusParams);
         addSection(previewPanel, heading, 0);
+        previewStage = Ui.column(this);
+        previewStage.setBackground(Ui.shape(this, colors.rail, 16));
+        previewStage.setClipToOutline(true);
+        previewStatusBar = new StatusTapPreview(this);
+        previewStatusBar.setContentDescription(getString(R.string.status_preview_hint));
+        previewStatusBar.setVisibility(PenInput.isStatusTapEnabled(this) ? View.VISIBLE : View.GONE);
+        previewStage.addView(previewStatusBar, new LinearLayout.LayoutParams(-1, dp(36)));
         previewScene = new FrameLayout(this);
-        previewScene.setBackground(Ui.shape(this, colors.rail, 16));
-        previewScene.setClipToOutline(true);
         previewWallpaper = new PreviewWallpaper(this, colors.dark);
         previewScene.addView(previewWallpaper, new FrameLayout.LayoutParams(-1, -1));
         applyPreviewBlur(RingConfig.ringBlurDp(this));
         int height = getResources().getConfiguration().screenHeightDp;
         int minSceneHeight = (int) Math.ceil(RadialMenu.BASE_SIZE_DP * RingConfig.MAX_RING_SIZE_PERCENT / 100f);
         int sceneHeight = dualPane ? Math.max(minSceneHeight, Math.min(445, height * 44 / 100)) : minSceneHeight;
-        LinearLayout.LayoutParams stage = new LinearLayout.LayoutParams(-1, dp(sceneHeight));
-        stage.topMargin = dp(10);
-        previewPanel.addView(previewScene, stage);
+        previewStage.addView(previewScene, new LinearLayout.LayoutParams(-1, dp(sceneHeight)));
+        addSection(previewPanel, previewStage, 10);
         refreshPreview(shortcuts.selected());
 
         addSection(previewPanel, Ui.text(this, getString(R.string.ring_appearance), 16, colors.text, true), 18);
         LinearLayout appearance = card();
         tourAppearanceCard = appearance;
-        addRow(appearance, choiceRow(R.string.ring_style, RingConfig.ringStyle(this),
-                new int[] {R.string.style_petals, R.string.style_orbit, R.string.style_halo,
-                        R.string.style_hexa, R.string.style_dial, R.string.style_minimal},
-                new String[] {RingConfig.STYLE_PETALS, RingConfig.STYLE_ORBIT, RingConfig.STYLE_HALO,
-                        RingConfig.STYLE_HEXA, RingConfig.STYLE_DIAL, RingConfig.STYLE_MINIMAL},
-                style -> {
-                    RingConfig.setRingStyle(this, style);
-                    refreshPreview(shortcuts.selected());
-                }));
+        LinearLayout layoutAppearance = Ui.column(this);
+        boolean ring = RingConfig.MENU_RING.equals(RingConfig.menuStyle(this));
+        addRow(appearance, choiceRow(R.string.menu_type, ring ? RingConfig.MENU_RING : RingConfig.MENU_PANEL,
+                new int[] {R.string.menu_ring, R.string.menu_panel},
+                new String[] {RingConfig.MENU_RING, RingConfig.MENU_PANEL},
+                type -> selectLayout(RingConfig.MENU_RING.equals(type) ? type : RingConfig.lastPanelStyle(this),
+                        layoutAppearance)));
+        renderLayoutAppearance(layoutAppearance);
+        addRow(appearance, layoutAppearance);
+        addSection(previewPanel, appearance, 8);
+    }
+
+    private void selectLayout(String layout, LinearLayout appearance) {
+        RingConfig.setMenuStyle(this, layout);
+        editingSections = false;
+        renderMenuItems();
+        refreshPreview(shortcuts.selected());
+        renderLayoutAppearance(appearance);
+    }
+
+    private void renderLayoutAppearance(LinearLayout appearance) {
+        appearance.removeAllViews();
+        if (RingConfig.MENU_RING.equals(RingConfig.menuStyle(this))) {
+            addRow(appearance, choiceRow(R.string.ring_style, RingConfig.ringStyle(this),
+                    new int[] {R.string.style_petals, R.string.style_orbit, R.string.style_halo,
+                            R.string.style_hexa, R.string.style_dial, R.string.style_minimal, R.string.style_prism},
+                    new String[] {RingConfig.STYLE_PETALS, RingConfig.STYLE_ORBIT, RingConfig.STYLE_HALO,
+                            RingConfig.STYLE_HEXA, RingConfig.STYLE_DIAL, RingConfig.STYLE_MINIMAL, RingConfig.STYLE_PRISM},
+                    style -> {
+                        RingConfig.setRingStyle(this, style);
+                        refreshPreview(shortcuts.selected());
+                    }));
+        } else {
+            addRow(appearance, choiceRow(R.string.panel_style, RingConfig.menuStyle(this),
+                    new int[] {R.string.menu_grid, R.string.menu_list, R.string.menu_bar, R.string.menu_sidecar},
+                    new String[] {RingConfig.MENU_PANEL, RingConfig.MENU_LIST, RingConfig.MENU_BAR, RingConfig.MENU_SIDECAR},
+                    style -> selectLayout(style, appearance)));
+        }
         addRow(appearance, choiceRow(R.string.ring_theme, RingConfig.ringTheme(this),
                 new int[] {R.string.ring_theme_app, R.string.theme_light, R.string.theme_dark},
                 new String[] {RingConfig.THEME_APP, RingConfig.THEME_LIGHT, RingConfig.THEME_DARK},
@@ -1432,7 +1587,6 @@ public class MainActivity extends Activity {
         addRow(appearance, ringSizeSliderRow());
         addRow(appearance, dimSliderRow());
         if (Build.VERSION.SDK_INT >= 31) addRow(appearance, blurSliderRow());
-        addSection(previewPanel, appearance, 8);
     }
 
     private LinearLayout ringColorRow() {
@@ -1591,7 +1745,8 @@ public class MainActivity extends Activity {
     private void refreshPreview(List<Shortcuts.Entry> selected) {
         if (previewScene == null) return;
         if (previewScene.getChildCount() > 1) previewScene.removeViewAt(1);
-        previewMenu = RadialMenu.preview(this, selected);
+        previewMenu = RingConfig.MENU_RING.equals(RingConfig.menuStyle(this))
+                ? RadialMenu.preview(this, selected) : CornerMenu.preview(this, selected);
         previewScene.addView(previewMenu, new FrameLayout.LayoutParams(-1, -1));
     }
 

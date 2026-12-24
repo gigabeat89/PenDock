@@ -11,6 +11,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -68,16 +69,20 @@ final class Ui {
         button.setPadding(dp(context, 14), dp(context, 8), dp(context, 14), dp(context, 8));
         button.setBackground(pressable(context, primary ? colors.accent : colors.surface, 12,
                 primary ? colors.accent : colors.border));
-        button.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
+        bindAction(button, callback);
+        return button;
+    }
+
+    static void bindAction(View button, Runnable callback) {
+        button.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(
-                    android.view.View view, android.view.accessibility.AccessibilityNodeInfo info) {
+                    View view, android.view.accessibility.AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(view, info);
                 info.setClassName(android.widget.Button.class.getName());
             }
         });
         button.setFocusable(true);
         button.setOnClickListener(view -> callback.run());
-        return button;
     }
 
     static ImageButton iconAction(Context context, int icon, int label, Runnable callback) {

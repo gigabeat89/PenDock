@@ -11,10 +11,12 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.util.Locale;
 
-/** Manages on-demand downloading, SHA-256 verification, and storage of PaddleOCR PP-OCRv5 ONNX models. */
+/** Manages on-demand downloading, SHA-256 verification, and storage of OCR models. */
 final class OcrModelManager {
     private static final String BASE_URL =
             "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/";
+    private static final String TESS_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/"
+            + "87416418657359cb625c412a48b6e1d6d41c29bd/";
     private static final String DET_FILE = "ch_PP-OCRv5_det_mobile.onnx";
     private static final String DET_URL = BASE_URL + "det/" + DET_FILE;
     private static final String DET_SHA256 =
@@ -22,6 +24,7 @@ final class OcrModelManager {
     private static final long DET_EXPECTED_BYTES = 4_800_000L;
 
     private static final String PREF_PACK = "ocr_pack";
+    private static final String PREF_AUTO_SOURCE = "translate_auto_source";
     private static final String PREF_TARGET_LANG = "translate_target_lang";
     private static final String PREF_MODE = "translate_mode";
 
@@ -30,22 +33,79 @@ final class OcrModelManager {
                 "en_PP-OCRv5_rec_mobile.onnx",
                 BASE_URL + "rec/en_PP-OCRv5_rec_mobile.onnx",
                 "c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8",
-                7_850_000L, "en"),
+                7_850_000L, null),
         CJK("cjk", "中/日/EN", R.string.ocr_pack_cjk,
                 "ch_PP-OCRv5_rec_mobile.onnx",
                 BASE_URL + "rec/ch_PP-OCRv5_rec_mobile.onnx",
                 "5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5",
-                16_500_000L, "auto"),
+                16_500_000L, null),
+        JA("ja", "日本語", CJK),
         KO("ko", "KR", R.string.ocr_pack_ko,
                 "korean_PP-OCRv5_rec_mobile.onnx",
                 BASE_URL + "rec/korean_PP-OCRv5_rec_mobile.onnx",
                 "cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b",
-                13_800_000L, "ko"),
+                13_800_000L, null),
         TH("th", "ไทย", R.string.ocr_pack_th,
                 "th_PP-OCRv5_rec_mobile.onnx",
                 BASE_URL + "rec/th_PP-OCRv5_rec_mobile.onnx",
                 "de541dd83161c241ff426f7ecfd602a0ba77d686cf3ab9a6c255ea82fd08006e",
-                7_900_000L, "th");
+                7_900_000L, null),
+        AR("ar", "العربية", R.string.ocr_pack_ar,
+                "arabic_PP-OCRv5_rec_mobile.onnx",
+                BASE_URL + "rec/arabic_PP-OCRv5_rec_mobile.onnx",
+                "c1192e632d0baa9146ae5b756a0e635e3dc63c1733737ebfd1629e87144e9295",
+                8_023_828L, null),
+        MS("ms", "Melayu", R.string.ocr_pack_latin,
+                "latin_PP-OCRv5_rec_mobile.onnx",
+                BASE_URL + "rec/latin_PP-OCRv5_rec_mobile.onnx",
+                "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a",
+                7_904_513L, null),
+        PT("pt", "PT", MS),
+        ES("es", "ES", MS),
+        MY("my", "မြန်မာ", R.string.ocr_pack_my, "mya",
+                "02aa6c25cfe9e583fa7b5d4131eac948f962308983f0f397df077dea58212b03",
+                4_640_561L),
+        KM("km", "ខ្មែរ", R.string.ocr_pack_km, "khm",
+                "47f110575341b322052f3becbefee61a3ecf1ef549352b5d4d33d28afe30d099",
+                1_446_926L),
+        VI("vi", "VI", R.string.ocr_pack_vi, "vie",
+                "79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1",
+                531_275L),
+        ID("id", "ID", MS),
+        TL("tl", "FIL", MS),
+        FR("fr", "FR", MS),
+        DE("de", "DE", MS),
+        IT("it", "IT", MS),
+        LO("lo", "ລາວ", R.string.ocr_pack_lo, "lao",
+                "20124962e93e68121e02c49a949d1f9df5db87dd62e5e4aa578362ca532444f8",
+                6_386_744L),
+        NL("nl", "NL", MS),
+        TR("tr", "TR", R.string.ocr_pack_tr, "tur",
+                "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7",
+                4_550_554L),
+        PL("pl", "PL", R.string.ocr_pack_pl, "pol",
+                "c4476cdbc0e33d898d32345122b7be1cbf85ace15f920f06c7714756e1ef79b2",
+                4_765_518L),
+        SV("sv", "SV", MS),
+        NO("no", "NO", MS),
+        DA("da", "DA", MS),
+        FI("fi", "FI", MS),
+        CS("cs", "CS", MS),
+        HU("hu", "HU", MS),
+        HR("hr", "HR", MS),
+        SK("sk", "SK", MS),
+        RU("ru", "RU", R.string.ocr_pack_ru, "rus",
+                "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",
+                3_861_738L),
+        UK("uk", "UK", R.string.ocr_pack_uk, "ukr",
+                "d59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b",
+                3_825_102L),
+        HI("hi", "HI", R.string.ocr_pack_hi, "hin",
+                "4c73ffc59d497c186b19d1e90f5d721d678ea6b2e277b719bee4e2af12271825",
+                1_122_751L),
+        EL("el", "EL", R.string.ocr_pack_el, "ell",
+                "4fba8a0b461038d51f1c20d043d4f2ac38c4e778f1b90830847f7bd8fa3ba726",
+                1_419_514L);
 
         final String id;
         final String badge;
@@ -54,10 +114,21 @@ final class OcrModelManager {
         final String url;
         final String sha256;
         final long expectedBytes;
-        final String sourceLangHint;
+        final Pack model;
+
+        Pack(String id, String badge, int labelRes, String tessLanguage, String sha256, long expectedBytes) {
+            this(id, badge, labelRes, tessLanguage + ".traineddata", TESS_URL + tessLanguage + ".traineddata",
+                    sha256, expectedBytes, null);
+        }
+
+        // Language selection stays distinct even when multiple languages share an OCR model.
+        Pack(String id, String badge, Pack model) {
+            this(id, badge, model.labelRes, model.fileName, model.url, model.sha256, model.expectedBytes, model);
+        }
 
         Pack(String id, String badge, int labelRes, String fileName, String url, String sha256,
-                long expectedBytes, String sourceLangHint) {
+                long expectedBytes, Pack model) {
+            this.model = model == null ? this : model;
             this.id = id;
             this.badge = badge;
             this.labelRes = labelRes;
@@ -65,10 +136,18 @@ final class OcrModelManager {
             this.url = url;
             this.sha256 = sha256;
             this.expectedBytes = expectedBytes;
-            this.sourceLangHint = sourceLangHint;
+        }
+
+        boolean usesTesseract() {
+            return fileName.endsWith(".traineddata");
+        }
+
+        String languageCode() {
+            return this == CJK ? "zh-CN" : id;
         }
 
         static Pack byId(String id) {
+            if ("zh-CN".equals(id)) return CJK;
             for (Pack pack : values()) {
                 if (pack.id.equals(id)) return pack;
             }
@@ -97,7 +176,9 @@ final class OcrModelManager {
     }
 
     static File recFile(Context context, Pack pack) {
-        return new File(ocrDir(context), pack.fileName);
+        File dir = ocrDir(context);
+        if (pack.usesTesseract()) dir = new File(dir, "tessdata");
+        return new File(dir, pack.fileName);
     }
 
     static boolean isDetectorReady(Context context) {
@@ -131,6 +212,14 @@ final class OcrModelManager {
         prefs(context).edit().putString(PREF_PACK, pack.id).apply();
     }
 
+    static boolean autoSource(Context context) {
+        return prefs(context).getBoolean(PREF_AUTO_SOURCE, false);
+    }
+
+    static void setAutoSource(Context context, boolean auto) {
+        prefs(context).edit().putBoolean(PREF_AUTO_SOURCE, auto).apply();
+    }
+
     static String targetLang(Context context) {
         String lang = prefs(context).getString(PREF_TARGET_LANG, "th");
         return lang == null || lang.isEmpty() ? "th" : lang;
@@ -162,12 +251,9 @@ final class OcrModelManager {
     }
 
     static long totalInstalledBytes(Context context) {
-        long total = 0L;
-        File dir = ocrDir(context);
-        File[] files = dir.listFiles();
-        if (files == null) return 0L;
-        for (File f : files) {
-            if (f.isFile() && f.getName().endsWith(".onnx")) total += f.length();
+        long total = detFile(context).length();
+        for (Pack pack : Pack.values()) {
+            if (pack == pack.model) total += packInstalledBytes(context, pack);
         }
         return total;
     }
@@ -176,10 +262,10 @@ final class OcrModelManager {
         return String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f));
     }
 
-    static void deletePack(Context context, Pack pack) {
-        ScreenOcrEngine.releaseIfLoaded(pack);
+    static synchronized void deletePack(Context context, Pack pack) throws IOException {
+        ScreenOcrEngine.releaseIfLoaded(pack.model);
         File f = recFile(context, pack);
-        if (f.exists()) f.delete();
+        if (f.exists() && !f.delete()) throw new IOException("Could not remove " + f.getName());
         boolean anyLeft = false;
         for (Pack p : Pack.values()) {
             File rf = recFile(context, p);
@@ -191,12 +277,12 @@ final class OcrModelManager {
         if (!anyLeft) {
             ScreenOcrEngine.releaseAll();
             File det = detFile(context);
-            if (det.exists()) det.delete();
+            if (det.exists() && !det.delete()) throw new IOException("Could not remove " + det.getName());
         }
     }
 
     /** Downloads detector (if needed) and the requested language pack, verifying SHA-256 digests. */
-    static void downloadPack(Context context, Pack pack, ProgressListener listener) throws IOException {
+    static synchronized void downloadPack(Context context, Pack pack, ProgressListener listener) throws IOException {
         boolean needDet = !isDetectorReady(context);
         boolean needRec = !(recFile(context, pack).isFile() && recFile(context, pack).length() > 100_000L);
         long expectedTotal = (needDet ? DET_EXPECTED_BYTES : 0L) + (needRec ? pack.expectedBytes : 0L);
@@ -211,13 +297,17 @@ final class OcrModelManager {
         }
         if (needRec) {
             long detActual = needDet ? completedBase[0] : 0L;
-            downloadFile(pack.url, recFile(context, pack), pack.sha256, pack.expectedBytes, (done, total) -> {
+            File file = recFile(context, pack);
+            File directory = file.getParentFile();
+            if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+                throw new IOException("Cannot create OCR model directory");
+            }
+            downloadFile(pack.url, file, pack.sha256, pack.expectedBytes, (done, total) -> {
                 long grandTotal = Math.max(detActual + total, detActual + pack.expectedBytes);
                 notifyProgress(listener, detActual + done, grandTotal);
             });
         }
         notifyProgress(listener, Math.max(1L, expectedTotal), Math.max(1L, expectedTotal));
-        setSelectedPack(context, pack);
     }
 
     private interface FileProgress {
@@ -233,6 +323,8 @@ final class OcrModelManager {
 
     private static void downloadFile(String urlString, File dest, String expectedSha256,
             long fallbackTotal, FileProgress progress) throws IOException {
+        // A queued request may have been cancelled while waiting for another pack's lock.
+        if (Thread.currentThread().isInterrupted()) throw new IOException("Download cancelled");
         File tmp = new File(dest.getParentFile(), dest.getName() + ".tmp");
         if (tmp.exists()) tmp.delete();
         HttpURLConnection conn = openWithRedirects(urlString);

@@ -9,16 +9,29 @@ final class PenInput {
     private static final String PEN_ONLY_MENU = "pen_only_menu";
     private static final String REQUIRE_NEAR_SCREEN = "require_near_screen";
     private static final String HMOS_SPACE_RING = "hmos_space_ring";
-    private static final String TOP_RIGHT_STYLUS_RING = "top_right_stylus_ring";
+    // The preview and the touch windows share the same baseline status bar geometry.
+    static final float STATUS_EDGE = .15f, STATUS_HALF_CENTER = .10f;
+    private static final String STATUS_TAP = "top_right_stylus_ring"; // Keep the original switch.
+    private static final String STATUS_INPUT = "battery_tap_input";
+    static final String PEN = "pen", FINGER = "finger", BOTH = "both";
 
-    static boolean isTopRightStylusRingEnabled(Context context) {
+    static boolean isStatusTapEnabled(Context context) {
         return context.getSharedPreferences("tools", Context.MODE_PRIVATE)
-                .getBoolean(TOP_RIGHT_STYLUS_RING, true);
+                .getBoolean(STATUS_TAP, true);
     }
 
-    static void setTopRightStylusRingEnabled(Context context, boolean enabled) {
+    static void setStatusTapEnabled(Context context, boolean enabled) {
         context.getSharedPreferences("tools", Context.MODE_PRIVATE).edit()
-                .putBoolean(TOP_RIGHT_STYLUS_RING, enabled).apply();
+                .putBoolean(STATUS_TAP, enabled).apply();
+    }
+
+    static String statusTapInput(Context context) {
+        String mode = context.getSharedPreferences("tools", Context.MODE_PRIVATE).getString(STATUS_INPUT, PEN);
+        return FINGER.equals(mode) || BOTH.equals(mode) ? mode : PEN;
+    }
+
+    static void setStatusTapInput(Context context, String mode) {
+        context.getSharedPreferences("tools", Context.MODE_PRIVATE).edit().putString(STATUS_INPUT, mode).apply();
     }
 
     static boolean isHmosSpaceRingEnabled(Context context) {

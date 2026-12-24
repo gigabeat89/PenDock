@@ -59,7 +59,7 @@ final class Shortcuts {
         return context.getSharedPreferences("shortcuts", Context.MODE_PRIVATE);
     }
 
-    List<Entry> selected() {
+    String storedOrder() {
         SharedPreferences settings = preferences();
         String saved = settings.getString(RING_KEY, null);
         if (saved == null) {
@@ -67,9 +67,13 @@ final class Shortcuts {
             saved = Tool.LOCK.id + "|" + Tool.SCREENSHOT.id + "|" + Tool.CIRCLE_SEARCH.id
                     + "|" + settings.getString(LEGACY_KEY, "") + "|" + Tool.FLOAT_WINDOW.id;
         }
+        return saved;
+    }
+
+    List<Entry> selected() {
         List<Entry> result = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (String id : saved.split("\\|")) {
+        for (String id : storedOrder().split("\\|")) {
             if (result.size() >= LIMIT) break;
             if (id.isEmpty() || !seen.add(id)) continue;
             Tool tool = findTool(id);

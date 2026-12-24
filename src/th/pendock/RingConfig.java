@@ -7,11 +7,18 @@ final class RingConfig {
     static final int MIN_RING_SIZE_PERCENT = 70;
     static final int MAX_RING_SIZE_PERCENT = 135;
 
+    static final String MENU_RING = "ring";
+    static final String MENU_PANEL = "panel";
+    static final String MENU_LIST = "list";
+    static final String MENU_SIDECAR = "sidecar";
+    static final String MENU_BAR = "bar";
+
     static final String STYLE_PETALS = "petals";
     static final String STYLE_ORBIT = "orbit";
     static final String STYLE_HALO = "halo";
     static final String STYLE_HEXA = "hexa";
     static final String STYLE_DIAL = "dial";
+    static final String STYLE_PRISM = "prism";
     static final String STYLE_MINIMAL = "minimal";
 
     static final String THEME_APP = "app";
@@ -30,6 +37,9 @@ final class RingConfig {
 
     private static final String LEGACY_RING_SIZE = "ring_size";
     private static final String RING_SIZE_PERCENT = "ring_size_percent";
+    private static final String MENU_STYLE = "menu_style";
+    private static final String LAST_PANEL_STYLE = "last_panel_style";
+    private static final String MENU_SECTIONS = "menu_sections";
     private static final String RING_STYLE = "ring_style";
     private static final String RING_THEME = "ring_theme";
     private static final String RING_HUE = "ring_color_hue";
@@ -51,10 +61,64 @@ final class RingConfig {
         return context.getSharedPreferences("tools", Context.MODE_PRIVATE);
     }
 
+    static String menuStyle(Context context) {
+        return validMenuStyle(prefs(context).getString(MENU_STYLE, MENU_RING));
+    }
+
+    static void setMenuStyle(Context context, String style) {
+        String next = validMenuStyle(style);
+        SharedPreferences.Editor edit = prefs(context).edit().putString(MENU_STYLE, next);
+        // Remember the old flat layout on the first switch to Ring after upgrading.
+        String panel = MENU_RING.equals(next) ? menuStyle(context) : next;
+        if (!MENU_RING.equals(panel)) edit.putString(LAST_PANEL_STYLE, panel);
+        edit.apply();
+    }
+
+    static String lastPanelStyle(Context context) {
+        String style = prefs(context).getString(LAST_PANEL_STYLE, MENU_PANEL);
+        return MENU_RING.equals(validMenuStyle(style)) ? MENU_PANEL : style;
+    }
+
+    private static String validMenuStyle(String style) {
+        if (MENU_PANEL.equals(style) || MENU_LIST.equals(style) || MENU_BAR.equals(style)
+                || MENU_SIDECAR.equals(style)) return style;
+        return MENU_RING;
+    }
+
+    private static String layoutKey(String key, String style) {
+        return MENU_RING.equals(style) ? key : key + "_" + style;
+    }
+
+    // Bit i starts a group before display slot i. Dividers stay in place during a reorder.
+    static int sectionStarts(Context context, int count) {
+        String style = menuStyle(context);
+        if (MENU_RING.equals(style) || count < 2) return 0;
+        int defaults = MENU_BAR.equals(style) ? 0 : MENU_SIDECAR.equals(style) ? (1 << 3) | (1 << 6) : 1 << 6;
+        int visible = (1 << Math.min(count, Shortcuts.LIMIT)) - 1;
+        return prefs(context).getInt(layoutKey(MENU_SECTIONS, style), defaults) & visible & ~1;
+    }
+
+    static boolean startsSection(int starts, int index) {
+        return (starts & (1 << index)) != 0;
+    }
+
+    static void toggleSection(Context context, int index, int count) {
+        String style = menuStyle(context);
+        if (MENU_RING.equals(style) || index <= 0 || index >= count || index >= Shortcuts.LIMIT) return;
+        prefs(context).edit().putInt(layoutKey(MENU_SECTIONS, style),
+                sectionStarts(context, Shortcuts.LIMIT) ^ (1 << index)).apply();
+    }
+
+    static void resetSections(Context context) {
+        prefs(context).edit().remove(layoutKey(MENU_SECTIONS, menuStyle(context))).apply();
+    }
+
     static int ringSizePercent(Context context) {
         SharedPreferences settings = prefs(context);
-        if (settings.contains(RING_SIZE_PERCENT)) {
-            return clampRingSize(settings.getInt(RING_SIZE_PERCENT, 100));
+        String layout = menuStyle(context);
+        String key = layoutKey(RING_SIZE_PERCENT, layout);
+        if (!MENU_RING.equals(layout) || settings.contains(key)) {
+            return clampRingSize(settings.getInt(key, 100));
         }
         String legacySize = settings.getString(LEGACY_RING_SIZE, "normal");
         if ("small".equals(legacySize)) return 84;
@@ -63,7 +127,8 @@ final class RingConfig {
     }
 
     static void setRingSizePercent(Context context, int percent) {
-        prefs(context).edit().putInt(RING_SIZE_PERCENT, clampRingSize(percent)).apply();
+        String key = layoutKey(RING_SIZE_PERCENT, menuStyle(context));
+        prefs(context).edit().putInt(key, clampRingSize(percent)).apply();
     }
 
     static float ringScale(Context context) {
@@ -78,7 +143,7 @@ final class RingConfig {
         String value = prefs(context).getString(RING_STYLE, STYLE_PETALS);
         if (STYLE_ORBIT.equals(value) || STYLE_HALO.equals(value)
                 || STYLE_HEXA.equals(value) || STYLE_DIAL.equals(value)
-                || STYLE_MINIMAL.equals(value)) {
+                || STYLE_MINIMAL.equals(value) || STYLE_PRISM.equals(value)) {
             return value;
         }
         return STYLE_PETALS;
@@ -113,14 +178,14 @@ final class RingConfig {
     }
 
     static int ringHue(Context context) {
-        int hue = prefs(context).getInt(RING_HUE, HUE_DEFAULT);
+        int hue = prefs(context).getInt(layoutKey(RING_HUE, menuStyle(context)), HUE_DEFAULT);
         if (hue < 0) return HUE_DEFAULT;
         return hue % 360;
     }
 
     static void setRingHue(Context context, int hue) {
         int stored = hue < 0 ? HUE_DEFAULT : (hue % 360);
-        prefs(context).edit().putInt(RING_HUE, stored).apply();
+        prefs(context).edit().putInt(layoutKey(RING_HUE, menuStyle(context)), stored).apply();
     }
 
     static int ringAccentLight(int hue) {

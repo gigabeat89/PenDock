@@ -85,7 +85,7 @@ public class DockService extends Service {
         for (Runnable listener : stateListeners) main.post(listener);
     }
     private WindowManager manager;
-    private RadialMenu menu;
+    private DockMenu menu;
     private CircleSelection circleSelection;
     private SplitAppPicker splitPicker;
     private String splitPickerPackage;
@@ -173,8 +173,8 @@ public class DockService extends Service {
         handleDirectRingTrigger(Float.NaN, Float.NaN);
     }
 
-    private void handleTopRightRingTrigger(float rawX, float rawY) {
-        DiagLog.log("Stylus", "TOP_RIGHT_DOUBLE_TAP received at ("
+    private void handleStatusTapTrigger(float rawX, float rawY) {
+        DiagLog.log("Stylus", "STATUS_BAR_DOUBLE_TAP received at ("
                 + Math.round(rawX) + "," + Math.round(rawY) + ")");
         handleDirectRingTrigger(rawX, rawY);
     }
@@ -279,8 +279,8 @@ public class DockService extends Service {
             WindowModeMonitor.setFloatingPingListener((windowId, packageName, bounds) ->
                     main.post(() -> showFloatingPulse(windowId, packageName, bounds, false)));
             WindowModeMonitor.setKeyTriggerListener(() -> main.post(this::handleKeyboardRingTrigger));
-            WindowModeMonitor.setCornerTriggerListener((rawX, rawY) ->
-                    main.post(() -> handleTopRightRingTrigger(rawX, rawY)));
+            WindowModeMonitor.setStatusTapListener((rawX, rawY) ->
+                    main.post(() -> handleStatusTapTrigger(rawX, rawY)));
         }
         return START_STICKY;
     }
@@ -403,18 +403,44 @@ public class DockService extends Service {
                 ? focused.floatingIntent : null;
         boolean alreadyWindowed = focused != null && focused.alreadyWindowed;
         boolean alreadySplit = focused != null && focused.alreadySplit;
-        RadialMenu[] menuRef = new RadialMenu[1];
-        RadialMenu opened = new RadialMenu(menuContext, fallbackX, fallbackY, useHover,
-                this::lockScreen, this::takeScreenshot, this::startCircleSearch, this::startLaserPointer,
-                this::startTranslate, this::startPinToScreen, this::startExtractText, this::startColorPicker,
-                () -> detach(menuRef[0]),
-                entries, app -> openShortcut(app, focused, openFloating, visibleApps), "—",
-                activeTarget == null || alreadyWindowed ? null : () -> floatActive(activeTarget, focused),
-                alreadyWindowed,
-                activeTarget == null || alreadySplit || alreadyWindowed ? null : () -> splitActive(activeTarget, focused),
-                alreadySplit, blurFrame);
+        DockMenu[] menuRef = new DockMenu[1];
+        Runnable closeMenu = () -> detach(menuRef[0]);
+        Runnable floatWindow = activeTarget == null || alreadyWindowed ? null
+                : () -> floatActive(activeTarget, focused);
+        Runnable splitWindow = activeTarget == null || alreadySplit || alreadyWindowed ? null
+                : () -> splitActive(activeTarget, focused);
+        java.util.function.Consumer<Shortcuts.Entry> launchApp =
+                app -> openShortcut(app, focused, openFloating, visibleApps);
+        DockMenu opened;
+        if (RingConfig.MENU_RING.equals(RingConfig.menuStyle(this))) {
+            opened = new RadialMenu(menuContext, fallbackX, fallbackY, useHover,
+                    this::lockScreen, this::takeScreenshot, this::startCircleSearch, this::startLaserPointer,
+                    this::startTranslate, this::startPinToScreen, this::startExtractText, this::startColorPicker,
+                    closeMenu, entries, launchApp, "—", floatWindow, alreadyWindowed, splitWindow, alreadySplit, blurFrame);
+        } else {
+            opened = new CornerMenu(menuContext, useHover, entries, closeMenu, entry -> {
+                if (entry.tool == null) {
+                    launchApp.accept(entry);
+                    return;
+                }
+                switch (entry.tool) {
+                    case LOCK: lockScreen(); break;
+                    case SCREENSHOT: takeScreenshot(); break;
+                    case CIRCLE_SEARCH: startCircleSearch(); break;
+                    case FLOAT_WINDOW: if (floatWindow != null) floatWindow.run(); break;
+                    case SPLIT_SCREEN: if (splitWindow != null) splitWindow.run(); break;
+                    case LASER_POINTER: startLaserPointer(); break;
+                    case TRANSLATE: startTranslate(); break;
+                    case PIN_SCREEN: startPinToScreen(); break;
+                    case EXTRACT_TEXT: startExtractText(); break;
+                    case COLOR_PICKER: startColorPicker(); break;
+                }
+            }, floatWindow != null, splitWindow != null, blurFrame, false);
+        }
+        opened.onOption = this::runMenuOption;
         menuRef[0] = opened;
         int flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
                 | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
         int blurDp = RingConfig.ringBlurDp(this);
         boolean nativeBlur = blurFrame == null && blurDp > 0 && Build.VERSION.SDK_INT >= 31
@@ -433,7 +459,7 @@ public class DockService extends Service {
         try {
             manager.addView(opened, params);
             menu = opened;
-            DiagLog.log("Menu", "RadialMenu attached (nativeBlur=" + nativeBlur
+            DiagLog.log("Menu", opened.getClass().getSimpleName() + " attached (nativeBlur=" + nativeBlur
                     + ", blurFrame=" + (blurFrame != null) + ")");
             runBackground(() -> {
                 String battery = penBattery();
@@ -471,7 +497,26 @@ public class DockService extends Service {
         }, 120);
     }
 
-    private void startCircleSearch() {
+    private void runMenuOption(ToolOption option) {
+        switch (option) {
+            case TRANSLATE_BOX: case TRANSLATE_POINT: case TRANSLATE_FULL:
+                startTranslate(option);
+                break;
+            case SEARCH: case SHARE: case COPY: case SAVE:
+                startCircleSearch(option);
+                break;
+            case EXTRACT_BOX: case EXTRACT_FULL:
+                startExtractText(option);
+                break;
+            case LASER_RED: case LASER_GREEN: case LASER_BLUE:
+                startLaserPointer(option);
+                break;
+        }
+    }
+
+    private void startCircleSearch() { startCircleSearch(null); }
+
+    private void startCircleSearch(ToolOption option) {
         detach();
         pausePersistentStages();
         if (Build.VERSION.SDK_INT < 30) {
@@ -485,14 +530,15 @@ public class DockService extends Service {
         boolean hasExtra = RingConfig.isCircleShareShown(this)
                 || RingConfig.isCircleCopyShown(this)
                 || RingConfig.isCircleSaveShown(this);
-        if (!hasExtra && !RingConfig.usesBaiduSearch(this) && !LensShare.isAvailable(this)) {
+        if ((option == ToolOption.SEARCH || (option == null && !hasExtra))
+                && !RingConfig.usesBaiduSearch(this) && !LensShare.isAvailable(this)) {
             showLensUnavailable();
             return;
         }
         int request = ++circleRequest;
         main.postDelayed(() -> {
             if (request != circleRequest || menu != null) return;
-            CircleCaptureService.capture(frame -> showCircleSelection(request, frame, false));
+            CircleCaptureService.capture(frame -> showCircleSelection(request, frame, false, option));
         }, 120);
     }
 
@@ -510,11 +556,11 @@ public class DockService extends Service {
         int request = ++circleRequest;
         main.postDelayed(() -> {
             if (request != circleRequest || menu != null) return;
-            CircleCaptureService.capture(frame -> showCircleSelection(request, frame, true));
+            CircleCaptureService.capture(frame -> showCircleSelection(request, frame, true, null));
         }, 120);
     }
 
-    private void showCircleSelection(int request, Bitmap frame, boolean instantPin) {
+    private void showCircleSelection(int request, Bitmap frame, boolean instantPin, ToolOption option) {
         if (request != circleRequest || menu != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) {
             if (frame != null) frame.recycle();
             return;
@@ -531,14 +577,15 @@ public class DockService extends Service {
         boolean showShare = RingConfig.isCircleShareShown(this);
         boolean showCopy = RingConfig.isCircleCopyShown(this);
         boolean showSave = RingConfig.isCircleSaveShown(this);
-        if (!instantPin && searchAction == null && !showShare && !showCopy && !showSave) {
+        if (!instantPin && searchAction == null
+                && (option == ToolOption.SEARCH || (option == null && !showShare && !showCopy && !showSave))) {
             frame.recycle();
             showLensUnavailable();
             return;
         }
         CircleSelection selection = new CircleSelection(Appearance.localize(this), frame, searchAction,
                 showShare, showCopy, showSave, instantPin,
-                this::cancelCircleSearch, this::handleCircleAction);
+                this::cancelCircleSearch, this::handleCircleAction, option);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -757,7 +804,9 @@ public class DockService extends Service {
         if (translateOverlay != null && !translateOverlay.isPaused()) translateOverlay.pauseIfActive();
     }
 
-    private void startExtractText() {
+    private void startExtractText() { startExtractText(null); }
+
+    private void startExtractText(ToolOption option) {
         detach();
         pausePersistentStages();
         if (Build.VERSION.SDK_INT < 30) {
@@ -781,11 +830,11 @@ public class DockService extends Service {
         int request = ++extractRequest;
         main.postDelayed(() -> {
             if (request != extractRequest || menu != null) return;
-            CircleCaptureService.capture(frame -> showExtractTextOverlay(request, frame));
+            CircleCaptureService.capture(frame -> showExtractTextOverlay(request, frame, option));
         }, 120);
     }
 
-    private void showExtractTextOverlay(int request, Bitmap frame) {
+    private void showExtractTextOverlay(int request, Bitmap frame, ToolOption option) {
         if (request != extractRequest || menu != null
                 || getSystemService(KeyguardManager.class).isKeyguardLocked()) {
             if (frame != null) frame.recycle();
@@ -801,7 +850,7 @@ public class DockService extends Service {
             return;
         }
         ExtractTextOverlay overlay = new ExtractTextOverlay(Appearance.localize(this), frame,
-                this::cancelExtractTextOverlay);
+                this::cancelExtractTextOverlay, option);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -1044,7 +1093,9 @@ public class DockService extends Service {
         removed.destroy();
     }
 
-    private void startTranslate() {
+    private void startTranslate() { startTranslate(null); }
+
+    private void startTranslate(ToolOption option) {
         detach();
         pausePersistentStages();
         if (Build.VERSION.SDK_INT < 30) {
@@ -1055,19 +1106,19 @@ public class DockService extends Service {
             openForPermission(MainActivity.PERM_CIRCLE, "translate");
             return;
         }
-        captureAndShowTranslate();
+        captureAndShowTranslate(option);
     }
 
-    private void captureAndShowTranslate() {
+    private void captureAndShowTranslate(ToolOption option) {
         cancelTranslateOverlay();
         int request = ++translateRequest;
         main.postDelayed(() -> {
             if (request != translateRequest || menu != null) return;
-            CircleCaptureService.capture(frame -> showTranslateOverlay(request, frame));
+            CircleCaptureService.capture(frame -> showTranslateOverlay(request, frame, option));
         }, 120);
     }
 
-    private void showTranslateOverlay(int request, Bitmap frame) {
+    private void showTranslateOverlay(int request, Bitmap frame, ToolOption option) {
         if (request != translateRequest || menu != null
                 || getSystemService(KeyguardManager.class).isKeyguardLocked()) {
             if (frame != null) frame.recycle();
@@ -1152,7 +1203,7 @@ public class DockService extends Service {
             @Override public void onClose() {
                 cancelTranslateOverlay();
             }
-        });
+        }, option);
         ref[0] = overlay;
         WindowManager.LayoutParams stageParams = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -2143,10 +2194,12 @@ public class DockService extends Service {
         }
     }
 
-    private void startLaserPointer() {
+    private void startLaserPointer() { startLaserPointer(null); }
+
+    private void startLaserPointer(ToolOption option) {
         detach();
         if (laserOverlay != null || !Settings.canDrawOverlays(this)) return;
-        LaserOverlay overlay = new LaserOverlay(Appearance.localize(this), this::cancelLaserOverlay);
+        LaserOverlay overlay = new LaserOverlay(Appearance.localize(this), this::cancelLaserOverlay, option);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -2473,7 +2526,8 @@ public class DockService extends Service {
         detach(menu);
     }
 
-    private void detach(RadialMenu target) {
+    private void detach(DockMenu target) {
+        if (target != null && target != menu) return;
         menuRequest++;
         if (target != null && target == menu) menu = null;
         removeOverlay(target);
@@ -2742,7 +2796,7 @@ public class DockService extends Service {
     @Override public void onDestroy() {
         WindowModeMonitor.setFloatingPingListener(null);
         WindowModeMonitor.setKeyTriggerListener(null);
-        WindowModeMonitor.setCornerTriggerListener(null);
+        WindowModeMonitor.setStatusTapListener(null);
         if (listening) {
             unregisterReceiver(stylus);
             unregisterReceiver(screenChange);

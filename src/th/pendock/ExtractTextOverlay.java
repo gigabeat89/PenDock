@@ -29,12 +29,14 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Offline on-device OCR text extractor (Apple Live Text style) powered by PP-OCRv5. */
 final class ExtractTextOverlay extends FrameLayout {
     private final Bitmap screenshot;
     private final Appearance.Palette colors;
     private final Runnable onClose;
+    private final boolean fullScreen;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
@@ -52,11 +54,17 @@ final class ExtractTextOverlay extends FrameLayout {
     private boolean dragging;
     private int generation;
     private Future<?> activeTask;
+    private AtomicReference<Bitmap> pendingCrop;
     private String extracted = "";
     private boolean closed;
 
     ExtractTextOverlay(Context context, Bitmap screenshot, Runnable onClose) {
+        this(context, screenshot, onClose, null);
+    }
+
+    ExtractTextOverlay(Context context, Bitmap screenshot, Runnable onClose, ToolOption option) {
         super(context);
+        this.fullScreen = option == ToolOption.EXTRACT_FULL;
         this.screenshot = screenshot;
         this.colors = Ui.colors(context);
         this.onClose = onClose;
@@ -82,7 +90,8 @@ final class ExtractTextOverlay extends FrameLayout {
         bar.setElevation(dp(10));
         bar.setClickable(true);
 
-        TextView prompt = Ui.text(context, context.getString(R.string.extract_prompt), 14, colors.text, true);
+        TextView prompt = Ui.text(context, context.getString(
+                fullScreen ? R.string.extract_full_prompt : R.string.extract_prompt), 14, colors.text, true);
         bar.addView(prompt, new LinearLayout.LayoutParams(-2, -2));
 
         packPill = Ui.text(context, activePack.badge, 12, colors.accent, true);
@@ -141,6 +150,7 @@ final class ExtractTextOverlay extends FrameLayout {
 
         resultCard.addView(actions, ap);
         addView(resultCard, new LayoutParams(dp(420), -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        if (fullScreen) post(this::runOcrOnFullScreen);
     }
 
     private TextView actionChip(String label, boolean primary, Runnable onClick) {
@@ -163,7 +173,8 @@ final class ExtractTextOverlay extends FrameLayout {
                 activePack = next;
                 OcrModelManager.setSelectedPack(getContext(), next);
                 packPill.setText(activePack.badge);
-                if (!box.isEmpty()) runOcrOnBox();
+                if (fullScreen) runOcrOnFullScreen();
+                else if (!box.isEmpty()) runOcrOnBox();
                 return;
             }
         }
@@ -187,28 +198,52 @@ final class ExtractTextOverlay extends FrameLayout {
                 Math.min(screenshot.getWidth(), Math.round(box.right * sx)),
                 Math.min(screenshot.getHeight(), Math.round(box.bottom * sy)));
         if (region.width() < 12 || region.height() < 12) return;
-        if (closed || worker.isShutdown()) return;
+        runOcr(region, false);
+    }
 
-        // Crop on UI thread so DockService recycling `screenshot` on close can never race with worker OCR.
+    private void runOcrOnFullScreen() {
+        if (closed || screenshot == null || screenshot.isRecycled()) return;
+        if (!OcrModelManager.isPackReady(getContext(), activePack)) {
+            Toast.makeText(getContext(), R.string.extract_need_ocr_pack, Toast.LENGTH_LONG).show();
+            return;
+        }
+        runOcr(new Rect(0, 0, screenshot.getWidth(), screenshot.getHeight()), true);
+    }
+
+    private void runOcr(Rect region, boolean full) {
+        if (closed || worker.isShutdown()) return;
+        cancelTask();
+
+        // Keep an independent bitmap because DockService owns and recycles the screenshot.
         final Bitmap crop;
         try {
-            crop = Bitmap.createBitmap(screenshot, region.left, region.top, region.width(), region.height());
-        } catch (RuntimeException oom) {
+            Bitmap selected = Bitmap.createBitmap(screenshot, region.left, region.top,
+                    region.width(), region.height());
+            crop = selected == screenshot ? screenshot.copy(Bitmap.Config.ARGB_8888, false) : selected;
+            if (crop == null) {
+                showResult(getContext().getString(R.string.translate_no_text), false);
+                return;
+            }
+        } catch (RuntimeException | OutOfMemoryError oom) {
             android.util.Log.e("PenDock", "Extract text crop failed", oom);
             showResult(getContext().getString(R.string.translate_no_text), false);
             return;
         }
-        final Rect cropRect = new Rect(0, 0, crop.getWidth(), crop.getHeight());
-
-        cancelTask();
+        // The queued task and UI cancellation share ownership until the worker starts.
+        AtomicReference<Bitmap> queuedCrop = new AtomicReference<>(crop);
+        pendingCrop = queuedCrop;
         int gen = ++generation;
         showResult(getContext().getString(R.string.translate_scanning), false);
         OcrModelManager.Pack pack = activePack;
         try {
             activeTask = worker.submit(() -> {
+                Bitmap input = queuedCrop.getAndSet(null);
+                if (input == null) return;
                 try {
-                    List<ScreenOcrEngine.TextLine> lines =
-                            ScreenOcrEngine.recognizeRegion(getContext(), pack, crop, cropRect);
+                    Rect cropRect = new Rect(0, 0, input.getWidth(), input.getHeight());
+                    List<ScreenOcrEngine.TextLine> lines = full
+                            ? ScreenOcrEngine.recognizeFullScreen(getContext(), pack, input)
+                            : ScreenOcrEngine.recognizeRegion(getContext(), pack, input, cropRect);
                     List<ScreenOcrEngine.TextBlock> blocks = ScreenOcrEngine.groupIntoBlocks(lines);
                     StringBuilder sb = new StringBuilder();
                     for (ScreenOcrEngine.TextBlock b : blocks) {
@@ -233,11 +268,13 @@ final class ExtractTextOverlay extends FrameLayout {
                         showResult(getContext().getString(R.string.translate_no_text), false);
                     });
                 } finally {
-                    if (!crop.isRecycled()) crop.recycle();
+                    if (!input.isRecycled()) input.recycle();
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException rejected) {
-            if (!crop.isRecycled()) crop.recycle();
+            Bitmap unused = queuedCrop.getAndSet(null);
+            if (unused != null) unused.recycle();
+            pendingCrop = null;
         }
     }
 
@@ -314,6 +351,11 @@ final class ExtractTextOverlay extends FrameLayout {
             activeTask.cancel(true);
             activeTask = null;
         }
+        if (pendingCrop != null) {
+            Bitmap unused = pendingCrop.getAndSet(null);
+            if (unused != null) unused.recycle();
+            pendingCrop = null;
+        }
     }
 
     private void close() {
@@ -358,6 +400,7 @@ final class ExtractTextOverlay extends FrameLayout {
         }
 
         @Override public boolean onTouchEvent(MotionEvent ev) {
+            if (fullScreen) return true;
             int act = ev.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) {
                 dragging = true;

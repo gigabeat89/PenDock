@@ -131,8 +131,8 @@ public class GuideActivity extends Activity {
                 t("ยินดีต้อนรับสู่ PenDock", "Welcome to PenDock"),
                 18, colors.text, true));
         addTop(intro, Ui.text(this,
-                t("เปิดวงเมนูทางลัดข้างปลายปากกา M-Pencil ด้วยการแตะด้านข้างปากกาสองครั้ง — เปิดแอพแบบลอย แบ่งหน้าจอ วงเพื่อค้นหา หรือชี้เลเซอร์ได้จากทุกหน้าจอ",
-                        "Double-tap the side of your M-Pencil to open a shortcut ring right next to the pen tip — launch floating or split-screen apps, use Circle to Search, or present with a laser pointer anywhere."),
+                t("แตะด้านข้าง M-Pencil สองครั้งเพื่อเปิดเมนูลัด ตัวอย่างด้านล่างเป็นวงเมนูที่เปิดใกล้ปลายปากกา หากอยากให้เมนูเปิดที่มุมขวาบน ให้เลือกแผงด่วน",
+                        "Double-tap the side of M-Pencil to open your shortcuts. The example below shows Ring near the pen tip. Choose Quick Panel to open the menu at the top right."),
                 14, colors.muted, false), 6);
         PenDoubleTapDemoView demo = new PenDoubleTapDemoView(this, thai);
         LinearLayout.LayoutParams demoParams = new LinearLayout.LayoutParams(-1, dp(164));
@@ -158,59 +158,83 @@ public class GuideActivity extends Activity {
                 t("เปิดสิทธิ์ แสดงทับแอพอื่น (Display over other apps) และเปิดบริการ Accessibility ในหมวด Permissions ตามเครื่องมือที่ต้องการใช้",
                         "Enable Display over other apps and turn on the Accessibility services under Permissions for the tools you use.")));
         addDividerRow(quick, stepRow("2",
-                t("เลือกแอพและเครื่องมือลงวงเมนู", "Customize your ring"),
-                t("แตะ Add app เพื่อติ๊กเลือกแอพและเครื่องมือได้สูงสุด 10 รายการ (เห็นผลบนพรีวิวทันที) และกดค้างที่แถวเพื่อลากจัดลำดับ",
-                        "Tap Add app to check or uncheck up to 10 apps and built-in tools with live preview, then press and hold a row to drag-reorder.")));
+                t("เลือกแอพและเครื่องมือ", "Choose apps and tools"),
+                t("แตะเพิ่มแอพเพื่อเลือกทางลัดรวมกันได้สูงสุด 10 รายการ กดค้างที่แถวแล้วลากเพื่อจัดลำดับ ตัวอย่างเมนูจะเปลี่ยนทันที ทุกแบบใช้รายการและลำดับเดียวกัน",
+                        "Tap Add app to choose up to 10 shortcuts. Press and hold a row, then drag to reorder it. The preview updates as you drag. All layouts share this list and order.")));
         addDividerRow(quick, stepRow("3",
-                t("เปิดวงเมนูแล้วเริ่มใช้งาน", "Turn on & double-tap"),
-                t("แตะปุ่ม Power มุมขวาบน (หรือปุ่ม PenDock ใน Quick Settings) แล้วถือ M-Pencil ใกล้จอ แตะด้านข้างปากกา 2 ครั้งเพื่อเรียกวงเมนู",
-                        "Tap the Power button at the top right (or the PenDock Quick Settings tile), hold M-Pencil near the screen, and double-tap its side.")));
+                t("เปิดเมนูและเลือกทางลัด", "Open the menu and choose a shortcut"),
+                t("เปิด PenDock ด้วยปุ่มเปิดปิดหรือจากการตั้งค่าด่วน ถือ M-Pencil ใกล้จอแล้วแตะด้านข้างปากกาสองครั้ง แตะทางลัดเพื่อใช้งาน แตะนอกเมนูหรือแตะด้านข้างปากกาสองครั้งอีกครั้งเพื่อปิด",
+                        "Enable PenDock with the power button or Quick Settings. Hold M-Pencil near the screen and double-tap its side. Tap a shortcut to run it. Tap outside the menu or double-tap the pen again to close it.")));
         addTop(body, quick, 14);
 
-        // Section 2: Using the ring & customization
-        LinearLayout ring = card();
-        ring.addView(sectionHeading(t("2. การใช้วงเมนูและการปรับแต่ง", "2. Ring Controls & Appearance")));
-        addDividerRow(ring, iconRow(R.drawable.ic_menu_ring,
-                t("โฮเวอร์ เลือก และดูแบตปากกา", "Hover, select & check pen battery"),
-                t("จ่อปลายปากกาเหนือช่องเพื่อดูชื่อแอพแล้วแตะเพื่อเปิด จ่อตรงวงกลางเพื่อดูแบตเตอรี่ M-Pencil และแตะพื้นที่ว่างหรือดับเบิลแทปซ้ำเพื่อปิดวง",
-                        "Hover over any slot to preview its name, then tap to open. Hover the center hub to view M-Pencil battery, and tap outside or double-tap again to dismiss.")));
-        addDividerRow(ring, iconRow(R.drawable.ic_appearance,
-                t("ปรับหน้าตาได้ 6 สไตล์ สี ธีม + Dim & Blur", "6 styles, ring color, ring theme, dim & blur"),
-                t("ใต้ Ring preview สามารถเลือกรูปแบบวงเมนูได้ 6 แบบ (Petals, Orbit, Glass, Hexa, Dial, Minimal), ตั้งธีมวงเมนู (ตามแอพ/สว่าง/มืด) แยกจากธีมแอพ, เลือกสีวงเมนู, ปรับขนาด (เล็ก/ปกติ/ใหญ่), หรี่แสงพื้นหลัง และเบลอพื้นหลังได้ทันที",
-                        "Directly below Ring preview, switch between 6 styles (Petals, Orbit, Glass, Hexa, Dial, Minimal), set an independent Ring theme (Follow app / Light / Dark), pick a Ring color, adjust ring size, and fine-tune background dim and blur.")));
-        addDividerRow(ring, iconRow(R.drawable.ic_pen,
-                t("โหมดปากกาและรูปแบบการเปิดแอพ", "Pen controls & launch modes"),
-                t("เลือกได้ว่าจะให้วงเมนูกดได้เฉพาะปากกาหรือใช้นิ้ว/ทัชแพดได้, เปิดเฉพาะเมื่อปากกาใกล้จอ, เริ่มอัตโนมัติหลังรีบูต และตั้งค่าการเปิดแอพทางลัดเป็น Floating, Split screen หรือ Full screen",
-                        "Configure pen-only input, near-screen trigger, reboot auto-start, shortcut launch mode (Floating, Split screen, or Full screen), and default floating window size.")));
-        addTop(body, ring, 14);
+        // Section 2: Layouts and shared controls
+        LinearLayout menu = card();
+        menu.addView(sectionHeading(t("2. เลือกและปรับแต่งเมนู", "2. Choose and customize a menu")));
+        addDividerRow(menu, iconRow(R.drawable.ic_menu_ring,
+                t("วงเมนู", "Ring"),
+                t("เมื่อแตะด้านข้างปากกาสองครั้ง วงเมนูจะเปิดใกล้ปลายปากกา จ่อเหนือไอคอนเพื่อดูชื่อ หรือจ่อกลางวงเพื่อดูแบตเตอรี่ปากกา เลือกได้ 7 แบบ โดย Prism จะแสดงแบตเตอรี่กลางวงตลอดเวลา",
+                        "Double-tap the side of the pen to open Ring near the tip. Hover over an icon for its name or over the center for the pen battery level. Choose from seven designs. Prism keeps the battery level visible in the center.")));
+        addDividerRow(menu, iconRow(R.drawable.ic_appearance,
+                t("แผงด่วน", "Quick Panel"),
+                t("เลือกแผงด่วนเพื่อเปิดเมนูที่มุมขวาบน แบบตารางแสดงกลุ่มแรกเป็นไอคอน แล้วเรียงกลุ่มที่เหลือไว้ด้านล่าง แบบรายการเรียงจากบนลงล่าง ทั้งสองแบบแสดงแบตเตอรี่ปากกาเมื่อมีข้อมูล ส่วนแถบลัดเริ่มจากข้างปุ่มปิดแล้วเรียงไปทางซ้าย จ่อเหนือไอคอนเพื่อดูชื่อ ส่วน Sidecar เป็นแถบแนวตั้งด้านขวา จ่อหรือแตะค้างเพื่อดูตัวเลือกด้านซ้าย แตะครั้งเดียวเพื่อเปิดทันที",
+                        "Quick Panel opens at the top right. Grid shows the first section as tiles and the rest in rows below. List runs from top to bottom. Both show the pen battery level when available. Bar starts next to Close and runs to the left. Hover over an icon to see its name. Sidecar runs down the right edge. Hover or hold for options on the left, or tap to launch immediately.")));
+        addDividerRow(menu, iconRow(R.drawable.ic_menu_edit,
+                t("แบ่งกลุ่มทางลัด", "Group shortcuts"),
+                t("เมื่อมีทางลัดอย่างน้อย 2 รายการ เลือกแผงด่วน แล้วแตะแบ่งกลุ่มในส่วนรายการในเมนู แตะรายการที่ต้องการให้เริ่มกลุ่มใหม่ แตะซ้ำเพื่อเอาเส้นคั่นออก แต่ละรูปแบบจะจำตำแหน่งเส้นคั่นแยกกัน",
+                        "With at least two shortcuts, choose Quick Panel and tap Sections under Menu items. Tap a shortcut to start a section, or tap it again to remove the divider. Each layout saves its own dividers.")));
+        addDividerRow(menu, iconRow(R.drawable.ic_drag_handle,
+                t("จัดลำดับทางลัดใน PenDock", "Reorder shortcuts in PenDock"),
+                t("ที่หน้าหลักของ PenDock ในส่วนรายการในเมนู กดค้างที่แถวแล้วลากขึ้นหรือลง ลำดับใหม่จะใช้กับทั้งวงเมนูและแผงด่วน เส้นแบ่งกลุ่มจะอยู่ที่ตำแหน่งเดิม",
+                        "Under Menu items on the PenDock home screen, press and hold a row and drag it up or down. Ring and Quick Panel share the new order. Section dividers stay in place.")));
+        addDividerRow(menu, iconRow(R.drawable.ic_appearance,
+                t("ขนาด สี และพื้นหลัง", "Size, color, and background"),
+                t("ในรูปลักษณ์เมนู ปรับขนาดได้ 70%–135% และเลือกสีแยกแต่ละแบบ เลือกสีเดียวให้ทุกเครื่องมือหรือแตะค่าเริ่มต้นเพื่อใช้สีประจำเครื่องมือ ไอคอนแอพยังคงสีเดิม ธีมเมนู การหรี่แสง และการเบลอใช้ร่วมกันทุกแบบ",
+                        "Under Menu appearance, each layout saves its own size (70%–135%) and color. Pick one hue for all tools or tap Default to restore their individual colors. App icons stay unchanged. Menu theme, dimming, and blur apply to all layouts.")));
+        addDividerRow(menu, iconRow(R.drawable.ic_status_tap,
+                t("แตะแถบสถานะสองครั้ง", "Double-tap the status bar"),
+                t("เปิด PenDock และสิทธิ์แสดงทับแอพอื่น จากนั้นเปิด PenDock · สถานะหน้าต่าง ในการช่วยเหลือพิเศษ ที่หน้าหลักในส่วนการใช้ปากกา เปิดการแตะแถบสถานะสองครั้ง แล้วเลือกปากกา นิ้ว หรือทั้งคู่ แตะสองครั้งบนแถบสถานะที่ระยะประมาณหนึ่งในสี่ของจอจากขอบซ้ายหรือขวาเพื่อเปิดเมนู ทำซ้ำเพื่อปิด ถ้าแอพซ่อนแถบสถานะ ให้ปัดลงจากขอบบนก่อน",
+                        "Turn on PenDock, allow display over other apps, and enable PenDock · Window status in Accessibility. Under Pen controls, enable status bar double-tap and choose Pen, Finger, or Both. Double-tap the status bar about a quarter of the way in from either side to open the menu. Repeat to close. If the status bar is hidden, swipe down from the top edge first.")));
+        addDividerRow(menu, iconRow(R.drawable.ic_pen,
+                t("การใช้ปากกาและการเปิดแอพ", "Pen controls and launch modes"),
+                t("เลือกใช้เฉพาะปากกาหรือกำหนดให้ปากกาอยู่ใกล้จอเมื่อแตะด้านข้างสองครั้ง เปิดใช้ Alt + Space หรือแตะแถบสถานะสองครั้งได้ด้วย ตั้งค่าให้แอพเปิดเป็นหน้าต่างลอย แบ่งหน้าจอ หรือเต็มจอ",
+                        "Set pen-only input or require the pen to be near the screen for a side double-tap. You can also enable Alt + Space or double-tapping the status bar. Choose Floating, Split screen, or Full screen for app shortcuts.")));
+        addTop(body, menu, 14);
 
         // Section 3: Built-in tools
         LinearLayout tools = card();
-        tools.addView(sectionHeading(t("3. เครื่องมือในตัว (Built-in Tools)", "3. Built-in Ring Tools")));
+        tools.addView(sectionHeading(t("3. เครื่องมือในตัว (Built-in Tools)", "3. Built-in Tools")));
         addDividerRow(tools, iconRow(R.drawable.ic_float,
                 t("Floating window (หน้าต่างลอย)", "Floating window"),
-                t("ย่อแอพที่เปิดเต็มจออยู่ลงเป็นหน้าต่างลอยอย่างนุ่มนวล (จดจำขนาดที่คุณเคย resize แยกตามแอพ) และเมื่อแอพกำลังลอยอยู่แล้วแตะไอคอนเดิมบน Home, Dock หรือในวงเมนู หน้าต่างนั้นจะกระพริบแสงสีขาวพร้อม dim รอบนอกเพื่อบอกตำแหน่ง",
-                        "Smoothly shrinks the active full-screen app into a floating window (remembering your resized scale per app). Tapping an already-floating app on Home, the dock, or the ring highlights it with a soft white heartbeat glow and spotlight dim.")));
+                t("ย่อแอพที่เปิดเต็มจออยู่ลงเป็นหน้าต่างลอยอย่างนุ่มนวล (จดจำขนาดที่คุณเคย resize แยกตามแอพ) และเมื่อแอพกำลังลอยอยู่แล้วแตะไอคอนเดิมบน Home, Dock หรือในเมนู หน้าต่างนั้นจะกระพริบแสงสีขาวพร้อม dim รอบนอกเพื่อบอกตำแหน่ง",
+                        "Smoothly shrinks the active full-screen app into a floating window (remembering your resized scale per app). Tapping an already-floating app on Home, the dock, or the menu highlights it with a soft white heartbeat glow and spotlight dim.")));
         addDividerRow(tools, iconRow(R.drawable.ic_split,
                 t("Split screen (แบ่งหน้าจอ)", "Split screen"),
-                t("ย่อแอพปัจจุบันไปครึ่งจอแล้วเปิดหน้าเลือกแอพคู่กัน (มีทั้งจากวงเมนู แอพล่าสุด และช่องค้นหาทันที) รองรับทั้งแนวนอน แนวตั้ง และการหมุนจอ กด Close หรือ Back เพื่อขยายแอพหลักกลับเต็มจอ",
-                        "Shrinks the active app to one half and opens a second-app picker with pinned shortcuts, recent apps, and instant search. Adapts across landscape and portrait rotation; tap Close or press Back to expand back to full screen.")));
+                t("ย่อแอพปัจจุบันไปครึ่งจอแล้วเปิดหน้าเลือกแอพคู่กัน (มีทั้งจากเมนู แอพล่าสุด และช่องค้นหาทันที) รองรับทั้งแนวนอน แนวตั้ง และการหมุนจอ กด Close หรือ Back เพื่อขยายแอพหลักกลับเต็มจอ",
+                        "Shrinks the active app to one half and opens a second-app picker with pinned shortcuts, recent apps, and instant search. It adjusts when you rotate the screen. Tap Close or press Back to expand back to full screen.")));
+        addDividerRow(tools, iconRow(R.drawable.ic_pen,
+                t("กดค้างเพื่อเลือกคำสั่งเฉพาะครั้งนี้", "Press and hold for more options"),
+                t("แตะเครื่องมือเพื่อใช้งานตามปกติ กดค้างที่หนึ่งในสี่เครื่องมือด้านล่าง หรือแตะปุ่ม ⋯ ท้ายแถวถ้ามี แล้วเลือกคำสั่งที่ต้องการใช้เฉพาะครั้งนี้",
+                        "Tap a tool to run it as usual. Press and hold one of the next four tools or tap ⋯ at the end of its row when available. Choose an option to use it once without changing your settings.")));
         addDividerRow(tools, iconRow(R.drawable.ic_circle_search,
-                t("Circle to Search (วงเพื่อค้นหา)", "Circle to Search"),
-                t("ใช้ปากกาวงพื้นที่ที่ต้องการบนหน้าจอ แล้วเลือกส่งเข้า Google Lens, แชร์, คัดลอก หรือบันทึกลง Pictures/PenDock แตะฟันเฟืองที่แถว Circle to Search เพื่อเลือก Baidu 识图 หรือเปิด/ปิดปุ่มเสริม เมื่อปิดปุ่มเสริมทั้งหมด ระบบจะเปิดผู้ให้บริการที่เลือกทันที",
-                        "Circle any region on screen with the stylus, then choose Google Lens, Share, Copy, or Save to Pictures/PenDock. Tap the gear beside Circle to Search to switch to Baidu 识图 or toggle the extra actions. Turning all extras off opens your chosen provider immediately.")));
+                t("วงเพื่อค้นหา", "Circle to Search"),
+                t("กดค้างเพื่อเลือกค้นหา แชร์ คัดลอก หรือบันทึก แล้ววงพื้นที่เพื่อใช้คำสั่งทันที ทั้งสี่ตัวเลือกยังอยู่แม้ซ่อนปุ่มที่แสดงหลังวง แตะรูปเฟืองข้างเครื่องมือใน PenDock เพื่อเลือก Google Lens หรือ Baidu 识图 หรือตั้งค่าปุ่มหลังวง หากซ่อนปุ่มเสริมทั้งหมด การแตะปกติแล้ววงจะเปิดการค้นหาทันที",
+                        "Hold to choose Search, Share, Copy, or Save, then circle an area to run that action. All four choices remain available even if you hide buttons shown after circling. Use the gear in PenDock to choose Google Lens or Baidu 识图 and adjust those buttons. With all extras hidden, a regular tap followed by circling opens search directly.")));
         addDividerRow(tools, iconRow(R.drawable.ic_laser,
-                t("Laser pointer (ตัวชี้เลเซอร์)", "Laser pointer"),
-                t("เปิดตัวชี้เลเซอร์เต็มจอสำหรับพรีเซนต์งาน มีจุดโฮเวอร์เรืองแสง เส้นลากจางหาย และสลับสีได้ (แดง / เขียว / ฟ้า) ดับเบิลแทปปากกาหรือกด Back/Close เพื่อออก",
-                        "Opens a full-screen presentation laser pointer with a glowing hover dot, fading drag trail, and red / green / blue color switching. Double-tap the stylus or press Back / Close to exit.")));
+                t("ตัวชี้เลเซอร์", "Laser pointer"),
+                t("แตะเพื่อเริ่มด้วยสีแดง หรือกดค้างเพื่อเลือกสีแดง เขียว หรือน้ำเงิน จ่อปากกาให้เห็นจุดเรืองแสงหรือลากให้เกิดเส้นที่ค่อย ๆ จาง แตะด้านข้างปากกาสองครั้ง กดย้อนกลับ หรือแตะปิดเพื่อออก",
+                        "Tap to start in red or hold to choose red, green, or blue. Hover for a glowing dot or drag for a fading trail. Double-tap the pen, press Back, or tap Close to exit.")));
+        addDividerRow(tools, iconRow(R.drawable.ic_extract_text,
+                t("ดึงข้อความ", "Extract text"),
+                t("แตะเพื่อลากกรอบ หรือกดค้างเพื่อเลือกกรอบหรือทั้งหน้าจอ เลือกข้อความจากผลลัพธ์เพื่อคัดลอกหรือแชร์ หากยังไม่มีชุดภาษา OCR ให้ดาวน์โหลดจากการตั้งค่าหรือแปลหน้าจอ",
+                        "Tap to draw a box, or hold and choose Box or Full screen. Select the text you want to copy or share. Download an OCR language pack in Settings or Screen translate if needed.")));
         addDividerRow(tools, iconRow(R.drawable.ic_translate,
-                t("Screen translate (แปลหน้าจอ 3 โหมด)", "Screen translate (3 modes)"),
-                t("ใช้ PaddleOCR PP-OCRv5 บนเครื่อง (โหลดชุดภาษา EN / จีน·ญี่ปุ่น / เกาหลี / ไทย แบบ On-Demand) คู่กับ Google Translate ฟรี รองรับทั้งลากกรอบแปล, ชี้แปลด้วยปากกา (คำ/บรรทัด) และแปลทั้งหน้าจอพร้อมกดค้างรูปตาดูต้นฉบับ",
-                        "Powered by on-device PaddleOCR PP-OCRv5 (on-demand language packs for EN / CJK / KR / TH) and Google Translate. Supports Box drag, stylus Hover/Point (word or line), and Full-screen in-place overlay with hold-to-peek.")));
+                t("แปลหน้าจอ (กดค้างเพื่อเลือกโหมดลากกรอบ ชี้แปล หรือทั้งหน้าจอ)", "Screen translate (hold for Box, Point, or Full screen)"),
+                t("ดาวน์โหลดชุดภาษาที่ต้องการเพื่ออ่านข้อความบนเครื่องและแปลด้วย Google Translate รองรับทั้งลากกรอบแปล, ชี้แปลด้วยปากกา (คำ/บรรทัด) และแปลทั้งหน้าจอพร้อมกดค้างรูปตาดูต้นฉบับ",
+                        "Download language packs as needed to read text on your device and translate it with Google Translate. Supports Box drag, stylus Hover/Point (word or line), and Full-screen in-place overlay with hold-to-peek.")));
         addDividerRow(tools, iconRow(R.drawable.ic_capture,
                 t("Screenshot & Lock screen", "Screenshot & Lock screen"),
-                t("สั่งแคปหน้าจอหรือล็อกหน้าจอได้ทันทีจากในวงเมนูโดยไม่ต้องเอื้อมกดปุ่มข้างเครื่อง",
-                        "Trigger the system screenshot or lock screen directly from the ring without reaching for hardware buttons.")));
+                t("สั่งแคปหน้าจอหรือล็อกหน้าจอได้ทันทีจากในเมนูโดยไม่ต้องเอื้อมกดปุ่มข้างเครื่อง",
+                        "Trigger the system screenshot or lock screen directly from the menu without reaching for hardware buttons.")));
         addTop(body, tools, 14);
 
         // Section 4: Excluded apps, widget & MatePad tips
@@ -218,7 +242,7 @@ public class GuideActivity extends Activity {
         tips.addView(sectionHeading(t("4. แอพยกเว้น วิดเจ็ต และทิปสำหรับ MatePad", "4. Exclusions, Widget & MatePad Tips")));
         addDividerRow(tips, iconRow(R.drawable.ic_excluded,
                 t("Excluded apps (แอพยกเว้น)", "Excluded apps"),
-                t("เพิ่มแอพวาดรูปหรือจดโน้ตที่ไม่อยากให้วงเมนูเด้งทับตอนดับเบิลแทปปากกา (ระบบยกเว้น GoPaint, Notes และ Notepad ไว้ให้เป็นค่าเริ่มต้น)",
+                t("เพิ่มแอพวาดรูปหรือจดโน้ตที่ไม่อยากให้เมนูเปิดทับตอนดับเบิลแทปปากกา (ระบบยกเว้น GoPaint, Notes และ Notepad ไว้ให้เป็นค่าเริ่มต้น)",
                         "Add drawing or note-taking apps where you want double-tap to stay native (GoPaint, Notes, and Notepad are excluded by default).")));
         addDividerRow(tips, iconRow(R.drawable.ic_pen,
                 t("วิดเจ็ตแบตเตอรี่ปากกา (Pen Battery)", "Pen Battery Widget"),

@@ -28,6 +28,9 @@ final class SurfaceRingAnimation extends SurfaceView implements SurfaceHolder.Ca
     private final Object surfaceLock = new Object();
     private boolean ready;
     private boolean stopped;
+    private volatile float visibleFraction;
+
+    float visibleFraction() { return visibleFraction; }
 
     SurfaceRingAnimation(Context context, Bitmap artwork, TimeInterpolator easing, long duration,
             boolean entering, Consumer<Runnable> handoff, Consumer<SurfaceRingAnimation> complete) {
@@ -83,7 +86,8 @@ final class SurfaceRingAnimation extends SurfaceView implements SurfaceHolder.Ca
                 } else {
                     long now = System.nanoTime();
                     long target = start + interval * (1 + (now - start) / interval);
-                    draw.postAtTime(this, SystemClock.uptimeMillis() + (target - now) / 1_000_000L);
+                    // Round up so a sub-millisecond remainder cannot submit the same frame twice.
+                    draw.postAtTime(this, SystemClock.uptimeMillis() + (target - now + 999_999L) / 1_000_000L);
                 }
             }
         });
@@ -97,14 +101,15 @@ final class SurfaceRingAnimation extends SurfaceView implements SurfaceHolder.Ca
                 try {
                     canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
                     float half = artwork.getWidth() / 2f;
-                    float scale = .48f + .52f * visible;
+                    float scale = entering ? RadialMenu.openScale(visible) : .48f + .52f * visible;
                     canvas.scale(scale, scale, half, half);
-                    canvas.rotate(-32 * (1 - visible), half, half);
-                    paint.setAlpha(Math.round(visible * 255));
+                    canvas.rotate((entering ? RadialMenu.OPEN_ROTATION : -32f) * (1 - visible), half, half);
+                    paint.setAlpha(Math.round((entering ? DockMenu.openingAlpha(visible) : visible) * 255));
                     canvas.drawBitmap(artwork, 0, 0, paint);
                 } finally {
                     surface.unlockCanvasAndPost(canvas);
                 }
+                visibleFraction = visible;
             }
             return true;
         } catch (RuntimeException unavailable) {

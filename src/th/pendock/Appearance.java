@@ -117,7 +117,7 @@ final class Appearance {
 
         int pick(int light, int darkColor) { return dark ? darkColor : light; }
 
-        private static int mix(int base, int tint, float weight) {
+        static int mix(int base, int tint, float weight) {
             int br = (base >> 16) & 255, bg = (base >> 8) & 255, bb = base & 255;
             int tr = (tint >> 16) & 255, tg = (tint >> 8) & 255, tb = tint & 255;
             int r = Math.round(br + (tr - br) * weight);

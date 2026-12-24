@@ -14,8 +14,9 @@ import org.json.JSONArray;
 
 /** Lightweight HTTP Google Translate client with LRU caching and batching (no GMS or API key required). */
 final class GoogleTranslator {
-    static final String[] TARGET_CODES = {"th", "en", "ja", "zh-CN", "ko"};
-    static final String[] TARGET_BADGES = {"ไทย", "EN", "日本語", "中文", "한국어"};
+    static final String[] TARGET_CODES = {"th", "en", "ja", "zh-CN", "ko", "ar", "ms",
+            "pt", "es", "my", "km", "vi", "id", "tl", "fr", "de", "it", "lo", "nl", "tr", "pl",
+            "sv", "no", "da", "fi", "cs", "hu", "hr", "sk", "ru", "uk", "hi", "el"};
 
     private static final String SEP = "\n⟪PD⟫\n";
     private static final LruCache<String, String> CACHE = new LruCache<>(320);
@@ -23,19 +24,15 @@ final class GoogleTranslator {
     private GoogleTranslator() { }
 
     static String targetBadge(String code) {
-        for (int i = 0; i < TARGET_CODES.length; i++) {
-            if (TARGET_CODES[i].equals(code)) return TARGET_BADGES[i];
-        }
-        return "ไทย";
+        if ("ja".equals(code)) return "日本語";
+        if ("zh-CN".equals(code)) return "中文";
+        if ("ko".equals(code)) return "한국어";
+        return OcrModelManager.Pack.byId(code).badge;
     }
 
-    static String nextTarget(String current) {
-        for (int i = 0; i < TARGET_CODES.length; i++) {
-            if (TARGET_CODES[i].equals(current)) {
-                return TARGET_CODES[(i + 1) % TARGET_CODES.length];
-            }
-        }
-        return TARGET_CODES[0];
+    static String languageName(String code, java.util.Locale displayLocale) {
+        return java.util.Locale.forLanguageTag("tl".equals(code) ? "fil" : code)
+                .getDisplayLanguage(displayLocale);
     }
 
     static String translate(String text, String sourceLang, String targetLang) throws IOException {

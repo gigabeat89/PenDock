@@ -68,13 +68,17 @@ final class DiagLog {
         sb.append("WindowModeMonitor A11y: ").append(WindowModeMonitor.isReady()).append('\n');
         sb.append("CircleCaptureService A11y: ").append(CircleCaptureService.isReady()).append('\n');
 
-        sb.append("\n--- Pen & Ring Settings ---\n");
+        sb.append("\n--- Pen & Menu Settings ---\n");
         sb.append("penOnlyMenu=").append(PenInput.isPenOnlyMenu(context))
                 .append(", requireNearScreen=").append(PenInput.requiresNearScreen(context))
                 .append(", altSpaceRing=").append(PenInput.isHmosSpaceRingEnabled(context))
-                .append(", topRightRing=").append(PenInput.isTopRightStylusRingEnabled(context))
+                .append(", statusBarTap=").append(PenInput.isStatusTapEnabled(context))
+                .append(", statusTapInput=").append(PenInput.statusTapInput(context))
                 .append(", autoStart=").append(RingConfig.isAutoStart(context)).append('\n');
-        sb.append("style=").append(RingConfig.ringStyle(context))
+        sb.append("layout=").append(RingConfig.menuStyle(context))
+                .append(", style=").append(RingConfig.ringStyle(context))
+                .append(", sizePct=").append(RingConfig.ringSizePercent(context))
+                .append(", hue=").append(RingConfig.ringHue(context))
                 .append(", theme=").append(RingConfig.ringTheme(context))
                 .append(", blurDp=").append(RingConfig.ringBlurDp(context))
                 .append(", dimPct=").append(RingConfig.ringDimPercent(context))

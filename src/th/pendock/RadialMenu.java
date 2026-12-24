@@ -11,7 +11,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Region;
-import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
@@ -21,20 +20,19 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
-import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.List;
 import java.util.function.Consumer;
 
-final class RadialMenu extends FrameLayout {
+final class RadialMenu extends DockMenu {
     static final int BASE_SIZE_DP = 304;
     private static final float MAX_PREVIEW_SCALE = RingConfig.MAX_RING_SIZE_PERCENT / 100f;
-    private static final PathInterpolator OPEN = new PathInterpolator(.22f, .55f, .32f, 1f);
-    private static final PathInterpolator CLOSE = new PathInterpolator(.35f, 0f, .85f, .52f);
+    static final float OPEN_SCALE = .48f;
+    static final float OPEN_ROTATION = -52f;
     private static final int HUB_RADIUS_DP = 44;
-    private static final int OPEN_DURATION_MS = 220;
 
     private final String[] labels;
     private final View[] buttons;
@@ -43,8 +41,6 @@ final class RadialMenu extends FrameLayout {
     private final Runnable[] actions;
     private final Shortcuts.Tool[] tools;
     private final Ring ring;
-    private final View backdrop;
-    private Bitmap blurFrame;
     private final float[] angles, directionX, directionY;
     private final int ringSize;
     private final int iconHalf, hubHalfWidth, highlightOffset;
@@ -57,6 +53,10 @@ final class RadialMenu extends FrameLayout {
     private final Region segmentHitArea = new Region();
     private final float fallbackX, fallbackY;
     private final TextView hub, batteryStatus;
+    private PrismArtwork prism;
+    private ImageView prismIcon;
+    private LinearLayout prismBattery;
+    private Drawable[] prismApps;
     private final Runnable close;
     private final boolean penOnly, preview, requireHover, useSeparateSurface;
     private float maxScale;
@@ -74,6 +74,11 @@ final class RadialMenu extends FrameLayout {
     private int hovered = -1;
     private int pressed = -1;
     private int pressedPointer = -1;
+    private boolean pressedDuringOpen;
+    private float pressX, pressY;
+    private final int touchSlop;
+    private final Runnable hold = this::showHeldOptions;
+    private Runnable pendingFinish;
     private float centerX, centerY;
     private float anchorX, anchorY;
     private float outerRadius, iconOrbit, scale;
@@ -111,8 +116,9 @@ final class RadialMenu extends FrameLayout {
             List<Shortcuts.Entry> entries, Consumer<Shortcuts.Entry> launch, String battery,
             Runnable floatActive, boolean alreadyWindowed, Runnable splitActive, boolean alreadySplit,
             Bitmap blurFrame, boolean preview) {
-        super(context);
+        super(context, blurFrame);
         this.preview = preview;
+        touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         // Huawei can slow the overlay's UI frame cadence when no PenDock Accessibility service is bound.
         useSeparateSurface = !preview && "huawei".equalsIgnoreCase(Build.MANUFACTURER)
                 && !WindowModeMonitor.isReady() && !SystemScreenshot.isReady() && !CircleCaptureService.isReady();
@@ -146,40 +152,6 @@ final class RadialMenu extends FrameLayout {
         iconHalf = dp(27);
         hubHalfWidth = dp(56);
         highlightOffset = dp(3);
-        this.blurFrame = blurFrame;
-        int blurDp = RingConfig.ringBlurDp(context);
-        if (!preview && blurFrame != null && blurDp > 0 && Build.VERSION.SDK_INT >= 31) {
-            Paint framePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-            android.graphics.Rect dest = new android.graphics.Rect();
-            android.view.WindowManager wm = context.getSystemService(android.view.WindowManager.class);
-            android.graphics.Rect displayBounds = wm.getCurrentWindowMetrics().getBounds();
-            int shade = Color.argb(Math.round(dimAlpha * 255f), 0, 0, 0);
-            backdrop = new View(context) {
-                @Override protected void onDraw(Canvas canvas) {
-                    Bitmap frame = RadialMenu.this.blurFrame;
-                    if (frame == null || frame.isRecycled()) return;
-                    getLocationOnScreen(screenOrigin);
-                    dest.set(-screenOrigin[0], -screenOrigin[1],
-                            -screenOrigin[0] + displayBounds.width(),
-                            -screenOrigin[1] + displayBounds.height());
-                    canvas.drawBitmap(frame, null, dest, framePaint);
-                    // Composite the shade into the blurred backdrop before the overlay is blended.
-                    canvas.drawColor(shade);
-                }
-            };
-            float radius = dp(blurDp);
-            backdrop.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
-        } else {
-            if (this.blurFrame != null) {
-                this.blurFrame.recycle();
-                this.blurFrame = null;
-            }
-            backdrop = new View(context);
-            backdrop.setBackgroundColor(Color.BLACK);
-        }
-        backdrop.setAlpha(0f);
-        backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        addView(backdrop, new LayoutParams(-1, -1));
         ring = new Ring(context);
         ring.setVisibility(INVISIBLE);
         addView(ring, new LayoutParams(ringSize, ringSize));
@@ -189,6 +161,8 @@ final class RadialMenu extends FrameLayout {
         setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
+        boolean isPrism = RingConfig.STYLE_PRISM.equals(style);
+        if (isPrism) prismApps = new Drawable[count];
         for (int index = 0; index < entries.size(); index++) {
             Shortcuts.Entry entry = entries.get(index);
             Shortcuts.Tool tool = entry.tool;
@@ -219,7 +193,8 @@ final class RadialMenu extends FrameLayout {
                     case COLOR_PICKER: action = colorPicker; break;
                 }
             }
-            addButton(index, entry.icon, label, action);
+            if (isPrism && tool == null) prismApps[index] = CornerIcons.copyAppIcon(context, entry, dp(30));
+            addButton(index, isPrism && tool != null ? context.getDrawable(tool.icon).mutate() : entry.icon, label, action);
             if (tool == Shortcuts.Tool.SCREENSHOT) {
                 buttons[index].setContentDescription(context.getString(R.string.capture_system));
             } else if (tool == Shortcuts.Tool.FLOAT_WINDOW && action == null) {
@@ -241,8 +216,29 @@ final class RadialMenu extends FrameLayout {
         batteryStatus.setSingleLine(true);
         batteryStatus.setGravity(Gravity.CENTER);
         batteryStatus.setVisibility(INVISIBLE);
+        if (isPrism) {
+            prism = new PrismArtwork(tools, colors, RingConfig.ringHue(context));
+            prismIcon = new ImageView(context);
+            prismIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            ring.addView(prismIcon, new LayoutParams(dp(30), dp(30)));
+            prismBattery = new LinearLayout(context);
+            prismBattery.setGravity(Gravity.CENTER);
+            batteryStatus.setTextSize(11);
+            batteryStatus.setTextColor(0xffc6dcf7);
+            batteryStatus.setPadding(dp(4), 0, 0, 0);
+            batteryStatus.setVisibility(VISIBLE);
+            prismBattery.addView(batteryStatus);
+            ring.addView(prismBattery, new LayoutParams(hubHalfWidth * 2, dp(22)));
+            hub.setTextColor(Color.WHITE);
+            hub.setPadding(0, 0, 0, 0);
+            if (preview && count > 0) {
+                hovered = Math.max(0, java.util.Arrays.asList(tools).indexOf(Shortcuts.Tool.TRANSLATE));
+                highlights[hovered] = 1;
+                hub.setText(labels[hovered]);
+            }
+            updatePrismIcon();
+        } else ring.addView(batteryStatus, new LayoutParams(hubHalfWidth * 2, dp(22)));
         setBattery(battery);
-        ring.addView(batteryStatus, new LayoutParams(hubHalfWidth * 2, dp(22)));
         if (preview) {
             dimProgress = 1f;
             applyDim();
@@ -259,19 +255,24 @@ final class RadialMenu extends FrameLayout {
 
     void reloadColors() {
         colors = Appearance.ringPalette(getContext());
-        hub.setTextColor(colors.text);
-        batteryStatus.setTextColor(colors.accent);
+        if (prism != null) {
+            prism = new PrismArtwork(tools, colors, RingConfig.ringHue(getContext()));
+            updatePrismIcon();
+        } else {
+            hub.setTextColor(colors.text);
+            batteryStatus.setTextColor(colors.accent);
+        }
         java.util.Arrays.fill(iconColors, 0);
         updateArtwork();
     }
 
     private void applyDim() {
-        backdrop.setAlpha((blurFrame != null ? 1f : dimAlpha) * dimProgress);
+        backdrop.setAlpha((hasBlurFrame() ? 1f : dimAlpha) * dimProgress);
     }
 
     private void animateDim(float target, long duration, TimeInterpolator interpolator) {
         if (dimAnimation != null) dimAnimation.cancel();
-        if (dimAlpha <= 0f && blurFrame == null) {
+        if (dimAlpha <= 0f && !hasBlurFrame()) {
             dimProgress = 0f;
             applyDim();
             return;
@@ -291,7 +292,26 @@ final class RadialMenu extends FrameLayout {
         dimAnimation.start();
     }
 
+    private void updatePrismIcon() {
+        if (hovered < 0) {
+            prismIcon.clearColorFilter();
+            prismIcon.setImageResource(R.drawable.ic_launcher_ring);
+        } else if (tools[hovered] == null) {
+            prismIcon.clearColorFilter();
+            prismIcon.setImageDrawable(prismApps[hovered]);
+        } else {
+            prismIcon.setImageResource(tools[hovered].icon);
+            prismIcon.setColorFilter(prism.accent(hovered));
+        }
+    }
+
     void setBattery(String battery) {
+        if (prismBattery != null && !TextUtils.equals(batteryStatus.getText(), battery)) {
+            if (prismBattery.getChildCount() > 1) prismBattery.removeViewAt(0);
+            int h = dp(9);
+            prismBattery.addView(CornerIcons.battery(getContext(), h, battery), 0,
+                    new LinearLayout.LayoutParams(h * 2, h));
+        }
         if (!TextUtils.equals(batteryStatus.getText(), battery)) batteryStatus.setText(battery);
         batteryStatus.setContentDescription("—".equals(battery) ? getContext().getString(R.string.pen_battery_unknown)
                 : getContext().getString(R.string.pen_battery, battery));
@@ -318,6 +338,8 @@ final class RadialMenu extends FrameLayout {
 
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        removeCallbacks(hold);
+        hideOptions();
         updateGeometry(width, height);
     }
 
@@ -335,7 +357,10 @@ final class RadialMenu extends FrameLayout {
         outerRadius = dp(buttons.length == 0 ? HUB_RADIUS_DP : buttons.length > 5 ? 130 : 119) * scale;
         float innerRadius = dp(61) * scale;
         iconOrbit = lerp(innerRadius, outerRadius, .54f);
-        if (buttons.length > 0) buildSegment(innerRadius);
+        if (prism != null) {
+            outerRadius = dp(134) * scale;
+            iconOrbit = outerRadius * PrismArtwork.ORBIT;
+        } else if (buttons.length > 0) buildSegment(innerRadius);
         buildRoundedHexagon(hubHex, dp(HUB_RADIUS_DP + 3) * scale, dp(10) * scale);
         buildRoundedHexagon(cellHex, cellRadius() * 1.08f, dp(8) * scale);
         updateArtwork();
@@ -412,7 +437,7 @@ final class RadialMenu extends FrameLayout {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (!preview && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dismiss();
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && !hideOptions()) dismiss();
             return true;
         }
         return super.dispatchKeyEvent(event);
@@ -424,6 +449,7 @@ final class RadialMenu extends FrameLayout {
     }
 
     @Override public boolean dispatchHoverEvent(MotionEvent event) {
+        if (hasOptions()) return super.dispatchHoverEvent(event);
         int action = event.getActionMasked();
         if (closing) return true;
         if (action == MotionEvent.ACTION_HOVER_EXIT) {
@@ -453,12 +479,13 @@ final class RadialMenu extends FrameLayout {
     }
 
     private void updateHover(float x, float y) {
-        if (opening) {
+        if (opening && (surfaceAnimation != null || ring.getScaleX() < .94f)) {
             hoverPending = true;
             hoverX = x;
             hoverY = y;
             return;
         }
+        hoverPending = false;
         int selection = sectorAt(x, y);
         float dx = x - centerX;
         float dy = y - centerY;
@@ -469,6 +496,11 @@ final class RadialMenu extends FrameLayout {
 
     // Tap the whole segment, including the space around the icon.
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (penOnly && hasOptions() && event.getActionMasked() == MotionEvent.ACTION_DOWN
+                && !PenInput.isPen(event, 0)) {
+            dismiss();
+            return true;
+        }
         if (!penOnly || !PenInput.isTouchpad(event)) return super.dispatchTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             DiagLog.log("Menu", "Touch ignored: touchpad in pen-only mode");
@@ -484,7 +516,7 @@ final class RadialMenu extends FrameLayout {
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        return event.getActionMasked() == MotionEvent.ACTION_DOWN;
+        return !hasOptions() && event.getActionMasked() == MotionEvent.ACTION_DOWN;
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -496,6 +528,7 @@ final class RadialMenu extends FrameLayout {
             return true;
         }
         if (closing) return true;
+        if (action != MotionEvent.ACTION_MOVE) removeCallbacks(hold);
         if (action == MotionEvent.ACTION_CANCEL) {
             if (!preview && pressedPointer != -1) DiagLog.log("Menu", "Touch canceled");
             pressedPointer = -1;
@@ -508,7 +541,17 @@ final class RadialMenu extends FrameLayout {
         if (pointer < 0 || (penOnly && !PenInput.isPen(event, pointer))) return true;
 
         int pointerId = event.getPointerId(pointer);
-        int sector = sectorAt(event.getX(pointer), event.getY(pointer));
+        float x = event.getX(pointer), y = event.getY(pointer);
+        int sector = sectorAt(x, y);
+        // A stationary pen must not lose its target as the next segment rotates underneath it.
+        if (action == MotionEvent.ACTION_DOWN || (action == MotionEvent.ACTION_POINTER_DOWN && pressedPointer == -1)) {
+            pressX = x;
+            pressY = y;
+            pressedDuringOpen = opening && sector >= 0;
+        } else if (pressedDuringOpen && pointerId == pressedPointer) {
+            if (Math.hypot(x - pressX, y - pressY) <= touchSlop) sector = pressed;
+            else pressedDuringOpen = false;
+        }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 if (!preview) {
@@ -521,6 +564,9 @@ final class RadialMenu extends FrameLayout {
                 showBattery(false, false);
                 waitingForHover = false;
                 pressed = sector;
+                if (!preview && sector >= 0 && supportsOptions(tools[sector])) {
+                    postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout());
+                }
                 highlight(sector);
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
@@ -530,9 +576,13 @@ final class RadialMenu extends FrameLayout {
                 showBattery(false, false);
                 waitingForHover = false;
                 pressed = sector;
+                if (!preview && sector >= 0 && supportsOptions(tools[sector])) {
+                    postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout());
+                }
                 highlight(sector);
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (pressed != sector) removeCallbacks(hold);
                 highlight(sector);
                 return true;
             case MotionEvent.ACTION_UP:
@@ -557,9 +607,11 @@ final class RadialMenu extends FrameLayout {
     }
 
     private int sectorAt(float x, float y) {
-        if (!revealed || ring.getAlpha() < .65f || buttons.length == 0) return -1;
+        if (!revealed || buttons.length == 0) return -1;
+        if (opening && surfaceAnimation != null) setOpeningPose(surfaceAnimation.visibleFraction());
+        if (ring.getAlpha() < .2f) return -1;
         float dx = x - centerX, dy = y - centerY;
-        if (opening && ring.getVisibility() == VISIBLE) {
+        if (opening) {
             // Convert the tap to artwork coordinates while the ring scales and rotates.
             if (!ring.getMatrix().invert(inverseRingTransform)) return -1;
             ringTouchPoint[0] = x - ring.getLeft();
@@ -570,7 +622,7 @@ final class RadialMenu extends FrameLayout {
         }
         if (!RingConfig.STYLE_PETALS.equals(style)) {
             float dist = (float) Math.hypot(dx, dy);
-            float minR = dp(HUB_RADIUS_DP + 4) * scale;
+            float minR = prism != null ? outerRadius * PrismArtwork.HUB : dp(HUB_RADIUS_DP + 4) * scale;
             float maxR = outerRadius + dp(12) * scale;
             if (dist < minR || dist > maxR) return -1;
             int best = -1;
@@ -647,13 +699,25 @@ final class RadialMenu extends FrameLayout {
         }
     }
 
+    static float openScale(float progress) {
+        return OPEN_SCALE + (1f - OPEN_SCALE) * progress;
+    }
+
+    private void setOpeningPose(float progress) {
+        ring.setScaleX(openScale(progress));
+        ring.setScaleY(openScale(progress));
+        ring.setRotation(OPEN_ROTATION * (1f - progress));
+        ring.setAlpha(openingAlpha(progress));
+    }
+
     private void reveal(float x, float y) {
         if (revealed || closing || !isAttachedToWindow() || (!preview && !hasWindowFocus())) return;
         place(x, y);
         revealed = true;
         boolean animate = !preview && ValueAnimator.areAnimatorsEnabled();
-        if (!preview) animateDim(1f, animate ? OPEN_DURATION_MS : 0, OPEN);
-        if (animate && startSurfaceAnimation(true, OPEN, OPEN_DURATION_MS, () -> {
+        if (!preview) animateDim(1f, animate ? FADE_DURATION_MS : 0, OPEN);
+        if (animate && startSurfaceAnimation(true, SPRING, OPEN_DURATION_MS, () -> {
+            setOpeningPose(1f);
             ring.setVisibility(VISIBLE);
             completeOpening();
         })) {
@@ -662,15 +726,11 @@ final class RadialMenu extends FrameLayout {
         }
         if (animate) {
             opening = true;
-            ring.setScaleX(.48f);
-            ring.setScaleY(.48f);
-            ring.setRotation(-32f);
-            ring.setAlpha(0f);
+            setOpeningPose(0f);
         }
         ring.setVisibility(VISIBLE);
         if (animate) {
-            ring.animate().scaleX(1f).scaleY(1f).rotation(0f).alpha(1f)
-                    .setDuration(OPEN_DURATION_MS).setInterpolator(OPEN).withLayer()
+            springIn(ring, OPEN_DURATION_MS).rotation(0f)
                     .withEndAction(this::completeOpening).start();
         }
     }
@@ -742,14 +802,15 @@ final class RadialMenu extends FrameLayout {
         for (int index = 0; index < buttons.length; index++) {
             View button = buttons[index];
             float selected = button.isEnabled() ? highlights[index] : 0f;
-            float distance = iconOrbit + segmentOffset(index);
+            float distance = prism != null ? iconOrbit : iconOrbit + segmentOffset(index);
             button.setTranslationX(middle + directionX[index] * distance - iconHalf);
             button.setTranslationY(middle + directionY[index] * distance - iconHalf);
-            float iconScale = scale * (1f + .08f * selected);
+            float iconScale = scale * (prism != null ? .81f : 1f) * (1f + .08f * selected);
             button.setScaleX(iconScale);
             button.setScaleY(iconScale);
             if (tools[index] != null) {
                 int color = button.isEnabled() ? blend(colors.text, colors.accent, selected) : colors.disabledInk;
+                if (prism != null) color = button.isEnabled() ? blend(0xfff4f9ff, 0xff122044, selected) : 0xff78839c;
                 if (color != iconColors[index]) {
                     ((ImageView) button).setColorFilter(color);
                     iconColors[index] = color;
@@ -766,6 +827,12 @@ final class RadialMenu extends FrameLayout {
 
     private void updateHub() {
         float middle = ringSize / 2f;
+        if (prism != null) {
+            positionPrismView(prismIcon, middle, -28);
+            positionPrismView(hub, middle, 9);
+            positionPrismView(prismBattery, middle, 36);
+            return;
+        }
         float expansion = batteryExpansion;
         hub.setTranslationX(middle - hubHalfWidth);
         hub.setTranslationY(middle - dp(12) - dp(10) * scale * expansion);
@@ -779,7 +846,15 @@ final class RadialMenu extends FrameLayout {
         batteryStatus.setVisibility(expansion > 0f ? VISIBLE : INVISIBLE);
     }
 
+    private void positionPrismView(View view, float middle, int y) {
+        view.setTranslationX(middle - view.getLayoutParams().width / 2f);
+        view.setTranslationY(middle + dp(y) * scale - view.getLayoutParams().height / 2f);
+        view.setScaleX(scale);
+        view.setScaleY(scale);
+    }
+
     private void showBattery(boolean show, boolean animate) {
+        if (prism != null) return;
         if (animate && batteryWanted == show) return;
         batteryWanted = show;
         if (batteryAnimation != null) batteryAnimation.cancel();
@@ -818,14 +893,16 @@ final class RadialMenu extends FrameLayout {
         }
 
         // Fade the small ring directly without allocating an intermediate alpha layer.
-        @Override public boolean hasOverlappingRendering() { return false; }
+        @Override public boolean hasOverlappingRendering() { return prism != null; }
 
         @Override protected void onDraw(Canvas canvas) {
             float middle = ringSize / 2f;
             float hubRadius = dp(HUB_RADIUS_DP) * scale;
             float shadowRadius = Math.max(1f, dp(9.5f) * scale);
 
-            if (RingConfig.STYLE_ORBIT.equals(style)) {
+            if (prism != null) {
+                prism.draw(canvas, middle, outerRadius, directionX, directionY, highlights);
+            } else if (RingConfig.STYLE_ORBIT.equals(style)) {
                 drawOrbit(canvas, middle, hubRadius, shadowRadius);
             } else if (RingConfig.STYLE_HALO.equals(style)) {
                 drawGlassHalo(canvas, middle, hubRadius, shadowRadius);
@@ -1307,6 +1384,7 @@ final class RadialMenu extends FrameLayout {
     private void highlight(int selection) {
         if (hovered == selection) return;
         hovered = selection;
+        if (prism != null) updatePrismIcon();
         hub.setText(selection < 0 ? "PenDock" : labels[selection]);
         if (highlightAnimation != null) highlightAnimation.cancel();
         if (!ValueAnimator.areAnimatorsEnabled()) {
@@ -1328,6 +1406,21 @@ final class RadialMenu extends FrameLayout {
         highlightAnimation.start();
     }
 
+    private void showHeldOptions() {
+        if (pressed < 0 || closing || !isAttachedToWindow()) return;
+        if (opening && stopSurfaceAnimation()) {
+            setOpeningPose(1f);
+            ring.setVisibility(VISIBLE);
+            completeOpening();
+        }
+        if (showOptions(tools[pressed], buttons[pressed], false, ring)) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            pressedPointer = -1;
+            pressed = -1;
+            highlight(-1);
+        }
+    }
+
     private void choose(int index) {
         if (preview) {
             highlight(index);
@@ -1339,6 +1432,10 @@ final class RadialMenu extends FrameLayout {
                 tools[index] == Shortcuts.Tool.FLOAT_WINDOW || tools[index] == Shortcuts.Tool.SPLIT_SCREEN ? 110 : 175);
     }
 
+    @Override void selectOption(ToolOption option) {
+        finish(() -> onOption.accept(option), 175);
+    }
+
     void dismiss() {
         if (preview) highlight(-1);
         else finish(close, 175);
@@ -1347,13 +1444,23 @@ final class RadialMenu extends FrameLayout {
     private void finish(Runnable next, long duration) {
         if (closing) return;
         closing = true;
-        if (stopSurfaceAnimation()) ring.setVisibility(VISIBLE);
+        removeCallbacks(hold);
+        hideOptions();
+        // Continue from the last submitted frame if the user taps during the Huawei animation.
+        boolean interrupted = opening;
+        if (surfaceAnimation != null) {
+            setOpeningPose(surfaceAnimation.visibleFraction());
+            stopSurfaceAnimation();
+            ring.setVisibility(VISIBLE);
+        }
         opening = false;
         hoverPending = false;
         boolean[] completed = {false};
         Runnable done = () -> {
-            if (completed[0]) return;
+            if (completed[0] || !isAttachedToWindow()) return;
             completed[0] = true;
+            if (pendingFinish != null) removeCallbacks(pendingFinish);
+            pendingFinish = null;
             next.run();
         };
         if (!revealed || !ValueAnimator.areAnimatorsEnabled()) {
@@ -1367,9 +1474,10 @@ final class RadialMenu extends FrameLayout {
         ring.animate().cancel();
         if (highlightAnimation != null) highlightAnimation.cancel();
         if (batteryAnimation != null) batteryAnimation.cancel();
+        pendingFinish = done;
         postDelayed(done, duration + 260);
-        if (startSurfaceAnimation(false, CLOSE, duration, done)) return;
-        ring.animate().scaleX(.48f).scaleY(.48f).rotation(-32f).alpha(0f)
+        if (!interrupted && startSurfaceAnimation(false, CLOSE, duration, done)) return;
+        ring.animate().setUpdateListener(null).scaleX(.48f).scaleY(.48f).rotation(-32f).alpha(0f)
                 .setDuration(duration).setInterpolator(CLOSE).withLayer().withEndAction(done).start();
     }
 
@@ -1382,14 +1490,13 @@ final class RadialMenu extends FrameLayout {
         }
         removeCallbacks(fallback);
         removeCallbacks(close);
+        if (pendingFinish != null) removeCallbacks(pendingFinish);
+        pendingFinish = null;
+        removeCallbacks(hold);
         ring.animate().cancel();
         if (highlightAnimation != null) highlightAnimation.cancel();
         if (batteryAnimation != null) batteryAnimation.cancel();
         if (dimAnimation != null) dimAnimation.cancel();
-        if (blurFrame != null) {
-            blurFrame.recycle();
-            blurFrame = null;
-        }
         super.onDetachedFromWindow();
     }
 
